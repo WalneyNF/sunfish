@@ -10,7 +10,7 @@ import argparse, json, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PACKED = HERE.parent / "nnue_4k" / "packed"
+PACKED = HERE / "nnue_4k" / "packed"
 sys.path.insert(0, str(PACKED))
 import pnet
 
