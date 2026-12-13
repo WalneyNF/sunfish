@@ -204,3 +204,15 @@ O primeiro módulo didático do **Sunfish Neural Studio** permite visualizar uma
 4. Para encerrar, feche a janela do Prompt de Comando.
 
 O módulo didático é a primeira etapa. A inspeção de arquivos NNUE reais, treinamento acompanhado e importação/seleção de PGNs serão implementados como etapas separadas, sem substituir a rede usada pelo Arena.
+
+### Inspecionar a rede NNUE usada pelo motor
+
+O módulo `NNUE Weights Explorer` mostra contribuições das lanes compactadas por peça e casa. Ele não apresenta os pesos float originais da matriz de treinamento: o formato `.sfnn` já contém tabelas quantizadas/empacotadas para execução rápida.
+
+1. Execute `export_nnue_inspection.bat` na raiz do repositório.
+2. Informe o caminho completo de um arquivo `.sfnn` confiável (por exemplo, a rede distribuída no projeto).
+3. O script gera `neural_studio/nnue-inspection.json`.
+4. A página `neural_studio/nnue_weights.html` será aberta. Carregue o JSON gerado no seletor de arquivo.
+5. Escolha a peça e o índice da lane para ver o mapa de contribuição nas 64 casas.
+
+Por segurança, o exportador aceita somente `.sfnn`; não carrega arquivos `.pickle`, que podem executar código ao serem desserializados. Para redes com buckets, `--bucket-pair` pode ser usado diretamente no script para selecionar um par de buckets.
