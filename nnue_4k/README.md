@@ -1,152 +1,201 @@
-# nnue_4k — the packed big-int NNUE sunfish
+# Sunfish NNUE — treinamento, validação e uso
 
-A sunfish variant whose evaluation is classic's exact piece-square score
-plus a trained neural residual — with the entire accumulator *and* the
-evaluation head living in **one Python integer**, so a wide net costs a
-handful of big-int operations per node instead of a Python-level loop.
-The engine code packs to a few kilobytes, but the net it loads does not —
-see *The 4k build* for where that leaves the 4096-byte goal.
+Esta pasta contém uma variante do Sunfish cuja avaliação soma as tabelas posicionais clássicas (PST) a um resíduo aprendido por uma rede neural compacta.
 
-## Architecture
+Este guia explica o que a rede aprende, quais dados são aceitos, como executar um treinamento, como validar os pesos e como utilizar o motor completo no Arena Chess GUI 3.5 no Windows.
 
-```
-score(pos) = pst(pos) + clip(nn(pos), ±600)
-```
+## 1. Como funciona a avaliação
 
-- **pst** is classic sunfish's piece-square score, verbatim and exactly
-  incremental: `value(move)` stays an exact PST delta, so move ordering,
-  the QS stand-pat gate and futility pruning behave exactly as classic.
-- **nn** is a 768→N→1 residual, `Σ v_k (crelu(a_k(us)) − crelu(a_k(them)))`,
-  with one output weight serving both perspectives — the evaluation is
-  **exactly antisymmetric**, bit for bit, which the transposition table's
-  single-value-function invariant wants.
+A avaliação é:
 
-The packed representation (`packed/pnet.py` documents every invariant):
-
-- 16-bit lanes, offset-binary, a borrow-guard bit per lane; the output
-  weight is folded into the first-layer rows (`G_k = C·|v_k|`), so the
-  head needs **no multiplies** — clipped ReLU is a SWAR clamp with
-  per-lane ceilings, and the horizontal sum is one modular reduction
-  (2^16 ≡ 1 mod 2^16−1), made *provably* exact by `sum(G) ≤ 65534`,
-  asserted at build time.
-- Quantization is certified: `excursion_bound()` proves every lane stays
-  inside the guard over all *legal* piece placements, and
-  `packed/verify.py` proves lane integrity, incremental == from-scratch,
-  engine == reference, and exact antisymmetry over thousands of
-  random-game positions. Nothing plays a game before that battery is
-  green.
-- **King buckets** (`--kb`): first-layer rows conditioned on each side's
-  own king (8 buckets: file pairs × back-two-ranks/advanced). A king
-  move across a bucket boundary rebuilds the accumulator (~32 adds,
-  rare); everything else stays incremental.
-- **Extensions** (bilinear lanes with group convolutions, a narrow odd
-  tail, a material-phase output scale) are implemented end-to-end and
-  verified, but currently *not* deployed: see the lesson below.
-
-## Testing the artifact: PGN books only, never EPD/FEN
-
-The artifact implements exactly the UCI subset the rules mandate —
-`position startpos (moves ...)` — and has **no FEN support**: `from_fen` lives
-in `sunfish_ui/`, which the packer strips.
-
-So **the artifact can only be tested against PGN (move-sequence) opening
-books.** Point an EPD/FEN book at it and every game silently starts from the
-*standard* position while the GUI believes the opening was set — the engine
-answers `d2d4` as Black and the match measures nothing. Observed exactly that
-way here; the games ended as "illegal move" only because the wrong-position
-moves happened to be illegal, and a book sharing a legal move with the start
-position would have produced a plausible, entirely meaningless result instead.
-
-```
-fastchess ... -openings file=book.pgn format=pgn order=random   # correct
-fastchess ... -openings file=book.epd format=epd order=random   # WRONG
+```text
+score(posição) = PST(posição) + clip(NNUE(posição), -600, +600)
 ```
 
-Screens of *search or eval* changes may use EPD books, because those run the dev
-build through `sunfish_ui/`, which does parse FEN. The rule is about the packed
-artifact specifically. When in doubt, check the first game's moves against the
-book position before trusting the run.
+- **PST:** avaliação clássica do Sunfish, mantida fixa durante o treinamento.
+- **NNUE:** rede neural que aprende um ajuste residual à avaliação clássica.
+- **768 → N → 1:** 768 características de peças/casas, uma camada oculta com N unidades e uma saída.
+- **Antissimetria:** a mesma saída é usada para as duas perspectivas com sinais opostos, de modo que inverter as cores inverte o sinal da avaliação.
 
-## The 4k build
+A rede não substitui a busca de jogadas. Ela melhora a avaliação das posições que a busca examina.
 
-```
-tools/build/pack.sh   nnue_4k/sunfish_nnue.py out.packed   # engine only (needs SF_NET)
-tools/build/pack_entry.sh engine.py weights out.packed     # the competition artifact
-```
+## 2. Como o modelo é treinado
 
-pyminify + xz + a 74-byte self-extracting header (bash process
-substitution: the payload decompresses straight into a `/dev/fd` path,
-so there is no temp file, no cleanup subshell, and no chmod).
+O treinador está em `packed/train_packed.py`. Ele realiza aprendizado supervisionado a partir de avaliações de referência do Stockfish.
 
-**The net counts toward the 4096 bytes.** An earlier version of this
-file claimed nets were external and outside the budget. That was wrong:
-under the TCEC 4k rules the entry is one file of at most 4096 bytes, and
-the evaluation data is part of the engine — which is why rival 4k
-engines such as ice4 and 4ku carry their entire evaluation as packed
-constants inside the limit. Moving the base tables out of the source and
-into the net file therefore saved nothing; it moved counted bytes from
-one counted place to another.
+### Dados de entrada
 
-Current state, stated honestly: the engine code packs to **~3800 bytes**
-and the smallest shipped net is **7.5 MB**, so the total is roughly
-three orders of magnitude over the limit. The 4k goal is open, not
-nearly met. With the engine at its present size there would be under
-300 bytes left for weights; reaching 4096 in total needs both a much
-smaller engine and a net compressed to the low kilobytes — extreme
-quantisation, weight sharing, or procedurally generated tables. The
-classic engine, by contrast, packs to 3196 bytes *including* its
-piece-square tables and is already within the limit.
+O parâmetro `--data` recebe um arquivo `.jsonl.zst` contendo registros JSON Lines. O código espera, em cada registro, campos equivalentes a:
 
-The v1 engine (92c4746) packed to 3952 bytes.
+- `fen`: posição FEN;
+- `evals`: lista de avaliações;
+- `depth`: profundidade da avaliação;
+- `pvs`: variantes principais;
+- `cp`: avaliação em centipawns;
+- `line`: sequência de lances da variante.
 
-### What the rules actually say
+O treinador seleciona a avaliação de maior profundidade e utiliza a primeira PV. Posições sem avaliação em centipawns ou acima do limite de `--cpmax` são descartadas. Com `--quiet 1` (padrão), posições cuja primeira jogada da PV seja captura ou promoção também são excluídas.
 
-From the [TCEC 4k rules](https://wiki.chessdom.org/TCEC_4k_Rules), the clauses
-that bind this engine:
+**PGN não é formato de entrada deste treinador.** Para aproveitar uma coleção PGN, primeiro extraia posições e avalie-as com Stockfish; depois gere JSONL com a estrutura esperada e comprima com Zstandard.
 
-- One file, 4096 bytes, and nothing exempts evaluation data.
-- "Startup should be within 60s and not leave itself any files lying around."
-  So arbitrary load-time preprocessing is affordable — but a packer should use
-  process substitution rather than `mktemp`, to leave nothing behind.
-- **numpy is explicitly allowed** for Python entries. `pypy3`, `xz`, `tail`,
-  `sh`, `chmod` are all on the allowed-commands list, and "a self decompressing
-  shell script" is explicitly permitted — the packing approach here is
-  legitimate. python-chess, if ever used, would count toward the size.
-- The required UCI subset is only `uci`, `uciok`, `isready`, `readyok`,
-  `position startpos (moves ..)`, `go [wtime .. btime .. winc .. binc ..]`,
-  `bestmove`, `quit` — **FEN parsing is not required**, though unsupported
-  commands such as `stop` and `ucinewgame` must be tolerated.
-- The tournament time control is **30 min + 3 s**, and pondering is disabled.
+### Preparar o Windows
 
-## Net format (`.sfnn`)
+1. Instale Python 3.10 ou superior.
+2. Instale PyTorch para CPU pela página oficial: https://pytorch.org/get-started/locally/.
+3. Instale o utilitário de linha de comando Zstandard para Windows (`zstd.exe`) e inclua sua pasta no PATH.
+4. Abra o terminal na raiz do repositório.
+5. Verifique:
 
-One JSON header line (all scalar fields — no code execution on load;
-pickles never ship), then base64 tokens, one per big int (minimal
-two's-complement little-endian), in canonical order: `base`, `gp`,
-`ts`, then piece rows (`PNBRQKpnbrqk` × 120; kb nets store rowsW
-buckets then rowsB). The engine's loader is ~15 lines; conversion is
-bit-identical (round-trip asserted in the ledger).
-
-## Training quickstart
-
-```
-python packed/train_packed.py \
-  --data lichess_db_eval.jsonl.zst \
-  --N 128 --kb 8 --epochs 14 --batch 16384 --limit 30000000 \
-  --losspow 2.6 --factor 1 --cache quiet30M_kb8.pkl --out net.pickle
-python packed/build_ext.py net.pickle net.sfnn        # quantize + certify
-python packed/verify.py sunfish_nnue.py net.sfnn    # prove it
-python packed/shapecheck.py sunfish_nnue.py net.sfnn  # search-friendliness
+```bat
+python --version
+python -c "import torch; print(torch.__version__); print('CUDA:', torch.cuda.is_available())"
+zstd --version
 ```
 
-Data is the lichess Stockfish-eval dump, quiet-filtered; training is
-sigmoid-space loss (exponent 2.6) with factorized virtual features.
-Float exports (`--kb`/`--nb`/`--phase` etc.) stay pickles internally;
-everything distributed is `.sfnn`.
+O código executa `subprocess.Popen(["zstd", "-d", "-c", caminho])`. Portanto, o executável `zstd` precisa estar acessível no PATH. O pacote Python `zstandard`, sozinho, não atende a essa chamada.
 
-## Lichess deployment
+Para o primeiro teste, use `--workers 0`. O caminho de múltiplos processos do script usa explicitamente o contexto `fork`, que não é a opção compatível com o Windows.
 
-`lichess/` holds the full bundle (setup.sh with frozen-tag + net-sha256
-pins, config.yml, systemd unit): the bot runs this engine through
-`sunfish_ui/uci.py` (pondering, FEN, Hash) on an ARM instance, with
-the verify battery as a hard install-time gate. See `lichess/README.md`.
+### Exemplo de treinamento pequeno
+
+Disponibilize um dump compatível chamado `eval_slice.jsonl.zst` na raiz do repositório e execute:
+
+```bat
+python nnue_4k\packed\train_packed.py --data eval_slice.jsonl.zst --N 128 --kb 1 --epochs 3 --batch 1024 --limit 1000000 --losspow 2.6 --factor 1 --cache cache_teste.pkl --out net_teste.pickle
+```
+
+Este comando é uma configuração inicial para verificar o pipeline. Não representa uma receita comprovada de Elo. O uso de memória depende do número de posições efetivamente aceitas e do número de características por posição. Monitore a memória e reduza `--limit` ou `--batch` se necessário.
+
+### Parâmetros principais
+
+| Parâmetro | Significado |
+|---|---|
+| `--data` | Dump de avaliações Stockfish `.jsonl.zst` |
+| `--N` | Número de unidades na camada oculta |
+| `--kb` | Configuração de buckets do rei; 1 é a configuração básica |
+| `--epochs` | Quantas épocas de treinamento |
+| `--batch` | Quantas posições por lote |
+| `--limit` | Limite de posições lidas |
+| `--lr` | Taxa de aprendizado |
+| `--quiet` | Filtra posições táticas quando habilitado |
+| `--cpmax` | Limite absoluto da avaliação-alvo em centipawns |
+| `--factor` | Ativa fatores virtuais por tipo de peça |
+| `--losspow` | Expoente da função de perda |
+| `--cache` | Cache das características já processadas |
+| `--workers` | Processos usados na leitura; mantenha 0 no Windows |
+| `--threads` | Número de threads CPU do PyTorch |
+
+**Nota sobre configurações avançadas:** `--kb > 1`, `--nb`, `--phase` e outras extensões possuem caminhos de exportação específicos. Não assuma que toda combinação gera diretamente uma rede compatível com o artefato compacto. Comece com `--kb 1` e a configuração básica até validar o pipeline.
+
+## 3. Converter o treinamento para a rede do motor
+
+O treinador gera um arquivo de trabalho `.pickle`. O motor não carrega esse arquivo diretamente. Converta para o formato `.sfnn`:
+
+```bat
+python nnue_4k\packed\build_ext.py net_teste.pickle net_teste.sfnn
+```
+
+O arquivo `.sfnn` contém os pesos quantizados e os metadados necessários para a inferência. O carregador do motor lê o caminho definido pela variável de ambiente `SF_NET`.
+
+## 4. Validar antes de jogar
+
+Execute:
+
+```bat
+python nnue_4k\packed\verify.py nnue_4k\sunfish_nnue.py net_teste.sfnn 60 10
+python nnue_4k\packed\shapecheck.py nnue_4k\sunfish_nnue.py net_teste.sfnn
+```
+
+A verificação percorre posições de partidas aleatórias e testa, entre outras propriedades:
+
+1. Integridade das faixas numéricas (lanes) da acumulação;
+2. Igualdade entre a atualização incremental e o recálculo completo;
+3. Correspondência entre a avaliação quantizada e a referência;
+4. Antissimetria exata da avaliação.
+
+O `shapecheck.py` mede a saturação da avaliação em um conjunto fixo de posições de partidas. É um filtro de formato/saúde da avaliação, não uma medição de Elo.
+
+Se qualquer verificação falhar, não instale essa rede no Arena nem substitua os pesos distribuídos.
+
+## 5. Comparar força: validação não é Elo
+
+Uma loss de validação menor significa que o modelo se ajustou melhor ao alvo de avaliação usado no treinamento. Isso **não garante** que ele jogará melhor.
+
+Para avaliar força prática:
+
+- Use o mesmo controle de tempo para todos os motores.
+- Use os mesmos conjuntos de aberturas e cores equilibradas.
+- Faça número suficiente de partidas.
+- Registre vitórias, empates, derrotas, desconexões, lances ilegais e quedas por tempo.
+- Compare o novo modelo com a rede anterior e com o Sunfish clássico.
+- Não use o artefato TCEC simplificado em partidas com livro EPD/FEN.
+
+Mantenha cada modelo com um nome próprio, por exemplo `net_teste_001.sfnn`, e guarde os parâmetros do treinamento junto do resultado.
+
+## 6. Usar o Sunfish NNUE no Arena Chess GUI 3.5
+
+### Opção recomendada: pacote Windows do GitHub Actions
+
+Baixe o artefato **Sunfish-NNUE-Arena-Windows** na execução mais recente e bem-sucedida do workflow **Windows — pacote para Arena 3.5**. Extraia, por exemplo, em:
+
+```text
+D:\Engines\Sunfish-NNUE
+```
+
+Instale a dependência:
+
+```bat
+python -m pip install chess==1.9.4
+```
+
+No Arena:
+
+1. Abra **Engines → Install New Engine**.
+2. Selecione `arena_sunfish_nnue.bat`.
+3. Defina o protocolo **UCI**.
+4. Conclua e selecione o motor.
+5. Inicie uma partida de teste.
+
+O BAT define `SF_NET` para a rede incluída no pacote e inicia `nnue_4k\sunfish_nnue.py` com o Python.
+
+### Opção manual: repositório clonado
+
+Na raiz do repositório, crie ou utilize este BAT:
+
+```bat
+@echo off
+setlocal
+set "SF_NET=%~dp0nnue_4k\packed\net128.sfnn"
+python -u "%~dp0nnue_4k\sunfish_nnue.py"
+endlocal
+```
+
+Cadastre esse BAT no Arena como motor UCI.
+
+Para testar uma rede própria, altere o caminho de `SF_NET` para o arquivo `.sfnn` que passou nas verificações.
+
+### Por que não usar o arquivo compactado de 4 KB?
+
+O artefato gerado pelo empacotador TCEC remove partes da interface avançada. Ele implementa apenas o subconjunto UCI necessário à competição, incluindo `position startpos`, e não interpreta FEN. Um livro EPD/FEN pode fazer o motor analisar a posição inicial enquanto a GUI acredita que ele está analisando outra posição.
+
+Para Arena 3.5, análise de posições, livros EPD e partidas de teste normais, use o motor Python completo com `sunfish_ui`, como no BAT acima.
+
+## 7. Arquivos importantes
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `sunfish_nnue.py` | Motor NNUE e carregamento dos pesos |
+| `packed/train_packed.py` | Treinamento da rede |
+| `packed/pnet.py` | Features, quantização e representação dos pesos |
+| `packed/build_ext.py` | Conversão para `.sfnn` |
+| `packed/verify.py` | Verificação matemática e estrutural |
+| `packed/shapecheck.py` | Verificação de saturação em posições de partidas |
+| `packed/net128.sfnn` | Rede NNUE distribuída no repositório |
+
+## 8. Limite real do projeto 4K
+
+O nome `nnue_4k` não significa que o motor e a rede atualmente distribuídos caibam juntos em 4.096 bytes. A documentação e os dados do projeto registram que o código compactado fica próximo de 3,8 KB, enquanto a menor rede distribuída tem aproximadamente 7,5 MB. O limite total de 4 KB permanece como objetivo experimental, não como característica da versão atual.
+
+## 9. Licença
+
+Este projeto mantém a licença GNU GPL v3 do Sunfish. Consulte o arquivo `LICENSE.md` na raiz do repositório.
