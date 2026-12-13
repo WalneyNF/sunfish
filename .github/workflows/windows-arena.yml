@@ -1,0 +1,64 @@
+name: Windows — pacote para Arena 3.5
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-arena:
+    runs-on: windows-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependência UCI
+        run: python -m pip install chess==1.9.4
+
+      - name: Testar sintaxe dos motores
+        run: |
+          python -m py_compile sunfish.py
+          python -m py_compile nnue_4k/sunfish_nnue.py
+          python -m py_compile sunfish_ui/uci.py
+
+      - name: Teste UCI do Sunfish NNUE
+        shell: pwsh
+        run: |
+          $env:SF_NET = (Resolve-Path "nnue_4k/packed/net128.sfnn").Path
+          $inputText = "uci`nisready`nposition startpos`ngo movetime 1000`nquit`n"
+          $output = $inputText | python -u nnue_4k/sunfish_nnue.py 2>&1 | Out-String
+          Write-Output $output
+          if ($output -notmatch "uciok") { throw "O motor não respondeu uciok." }
+          if ($output -notmatch "readyok") { throw "O motor não respondeu readyok." }
+          if ($output -notmatch "bestmove") { throw "O motor não retornou bestmove." }
+
+      - name: Montar pacote Windows para Arena 3.5
+        shell: pwsh
+        run: |
+          $root = "Sunfish-NNUE-Arena-Windows"
+          New-Item -ItemType Directory -Force -Path "$root/nnue_4k/packed" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$root/sunfish_ui" | Out-Null
+          Copy-Item "sunfish.py" "$root/"
+          Copy-Item "arena_sunfish_nnue.bat" "$root/"
+          Copy-Item "README.md" "$root/"
+          Copy-Item "docs/ARENA_35_WINDOWS.md" "$root/LEIA-ME-ARENA.md"
+          Copy-Item "nnue_4k/sunfish_nnue.py" "$root/nnue_4k/"
+          Copy-Item "nnue_4k/packed/net128.sfnn" "$root/nnue_4k/packed/"
+          Copy-Item "sunfish_ui/*.py" "$root/sunfish_ui/"
+          Compress-Archive -Path "$root/*" -DestinationPath "Sunfish-NNUE-Arena-Windows.zip" -Force
+
+      - name: Publicar pacote para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sunfish-NNUE-Arena-Windows
+          path: Sunfish-NNUE-Arena-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
