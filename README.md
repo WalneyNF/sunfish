@@ -1,166 +1,195 @@
-![Sunfish logo](https://raw.github.com/thomasahle/sunfish/master/docs/logo/sunfish_large.png)
+# Sunfish — motor de xadrez em Python
 
-Sunfish is a simple, but strong chess engine, written in Python. With its simple
-[UCI](http://wbec-ridderkerk.nl/html/UCIProtocol.html) interface, and removing comments and whitespace,
-it takes up just [126 lines of code](compressed.py)!
+Fork de [thomasahle/sunfish](https://github.com/thomasahle/sunfish), mantido para estudo, experimentação e desenvolvimento de motores de xadrez.
 
-There is also a (somewhat) stronger NNUE based sunfish, which you can also [play against on Lichess](https://lichess.org/@/sunfish-nnue-engine).
-It's only 4096 bytes for the whole engine, so the neuron network is very small.
+**Idioma desta documentação:** português (Brasil). O código-fonte e os nomes técnicos permanecem em inglês para preservar compatibilidade com o projeto original.
 
-Because Sunfish is small and strives to be simple, the code provides a great platform for experimenting. People have used it for testing parallel search algorithms, experimenting with evaluation functions, and developing deep learning chess programs. Fork it today and see what you can do!
+## O que é o Sunfish?
 
-The name Sunfish refers to the [Pygmy Sunfish](http://en.wikipedia.org/wiki/Pygmy_sunfish), which is among the very few fish to start with the letters 'Py'. The use of a fish is in the spirit of great engines such as Stockfish, Zappa and Rybka. In terms of Heritage, Sunfish borrows much more from [Micro-Max by Geert Muller](http://home.hccnet.nl/h.g.muller/max-src2.html) and [PyChess](http://pychess.org).
+Sunfish é um motor de xadrez pequeno, escrito em Python, que se comunica por meio do protocolo **UCI (Universal Chess Interface)**. Isso permite utilizá-lo em interfaces como Arena Chess GUI, Cute Chess, PyChess e BanksiaGUI.
 
-## Play against sunfish!
+O repositório contém duas implementações principais:
 
-The easiest way to play against sunfish is [@sunfish-engine on Lichess](https://lichess.org/@/sunfish-engine), where you can also play against the stronger [@sunfish-nnue-engine](https://lichess.org/@/sunfish-nnue-engine) (see more below.)
+| Variante | Avaliação | Uso |
+|---|---|---|
+| Sunfish clássico | Tabelas posicionais (PST) e busca | Estudo do motor original e testes de busca |
+| Sunfish NNUE 4K | Avaliação clássica + rede neural residual quantizada | Experimentos com avaliação neural |
 
-The second easiest way is to play in your terminal:
-<pre>
-$ <b>pip install sunfish</b>
-$ <b>sunfish</b>
-</pre>
+A variante NNUE está em `nnue_4k/`. Ela utiliza uma rede 768 → N → 1, cuja saída residual complementa a avaliação clássica. O arquivo de pesos distribuído é `.sfnn`.
 
-![Playing sunfish in the terminal](docs/screenshot.png)
+> **Importante sobre “4K”:** o nome identifica a linha experimental de compactação. No estado documentado neste repositório, o motor compactado fica na faixa de alguns KB, mas a rede NNUE distribuída tem vários MB. Portanto, motor + pesos **não** cabem juntos no limite de 4.096 bytes. Não confunda o artefato compacto do motor clássico com a variante NNUE completa.
 
-Or, from a repo checkout, just run `sunfish_ui/fancy.py -cmd ./sunfish.py`.
+## Requisitos
 
-### Using sunfish with GUIs and tournament tools
+- Windows 10/11 ou Linux.
+- Python 3.10 ou superior.
+- Para a interface UCI avançada e integração com GUIs: dependência `chess==1.9.4`.
+- Para treinamento: PyTorch, utilitário de linha de comando `zstd` e um conjunto de avaliações Stockfish no formato JSONL comprimido com Zstandard (`.jsonl.zst`).
 
-The engine speaks UCI: point any tool at `sunfish-uci` (after
-`pip install sunfish`) or `./sunfish.py` (from a checkout).
+O motor Python não é um programa C/C++: não há compilação nativa obrigatória. O GitHub Actions executa testes, valida o protocolo e empacota os arquivos para distribuição.
 
-* **UCI GUIs** ([Arena](http://www.playwitharena.de),
-  [Cute Chess](https://cutechess.com), [PyChess](http://pychess.org),
-  BanksiaGUI): add an engine, protocol UCI, command `sunfish-uci`.
-* **WinBoard / XBoard**: use the
-  [PolyGlot](https://github.com/ddugovic/polyglot) adapter with the
-  shipped config [`tools/polyglot.ini`](tools/polyglot.ini)
-  (tested with PolyGlot 2.0.4; CI drives a real adapter session).
-* **Command-line matches** with
-  [fastchess](https://github.com/Disservin/fastchess) or
-  [cutechess-cli](https://github.com/cutechess/cutechess):
+## Usar no Arena Chess GUI 3.5 (Windows)
 
-      fastchess -engine cmd=sunfish-uci name=sunfish \
-                -engine cmd=<other> name=other \
-                -each proto=uci tc=30+1 -rounds 10 -games 2
+A maneira recomendada é usar a variante Python completa, não o pequeno artefato shell da competição 4K. A versão completa utiliza o driver UCI do projeto, que oferece suporte a posições FEN e aos comandos necessários para uma GUI de xadrez.
 
-  (see [`docs/TESTING.md`](docs/TESTING.md) for the full methodology).
+### 1. Baixar o pacote pronto
 
+1. Abra a aba **Actions** deste repositório.
+2. Selecione a execução mais recente de **Windows — pacote para Arena 3.5** que terminou com sucesso.
+3. Na seção **Artifacts**, baixe `Sunfish-NNUE-Arena-Windows`.
+4. Extraia o ZIP em uma pasta simples, por exemplo `D:\\Engines\\Sunfish-NNUE`.
 
-### Troubleshooting
+O pacote inclui o motor, o driver UCI, a rede `net128.sfnn` e o arquivo de inicialização. O Python precisa estar instalado no computador; o pacote não é um executável nativo `.exe`.
 
-`./sunfish.py` automatically runs with `pypy3` if installed (recommended, much stronger), otherwise `python3`.
-If the engine fails to start, run `sunfish_ui/fancy.py` with `-debug` to see the underlying error,
-and make sure `python3` is on your PATH. On Windows, `.py` engines are launched
-through your current Python interpreter automatically.
+### 2. Instalar a dependência
 
-### Packing
+Abra o Prompt de Comando na pasta extraída e execute:
 
-Sunfish can also be packed into a single self-extracting executable of about 3kb:
-<pre>
-$ <b>tools/build/pack.sh sunfish.py packed.sh</b>
-Total length: 3310
-$ <b>./packed.sh</b>
-<b>go wtime 1000 btime 1000 winc 1000 binc 1000</b>
-info depth 1 score cp 0 pv d2d4
-bestmove d2d4
-</pre>
-
-The packed version uses a [simplified UCI protocol by the TCEC 4k rules](https://wiki.chessdom.org/TCEC_4k_Rules#:~:text=A%204K%20UCI%20protocol%20is%20used).
-
-### NNUE version
-
-[nnue_4k/](nnue_4k/) is a sunfish whose evaluation is classic's exact
-piece-square score plus a trained neural residual — with the whole
-accumulator and evaluation head packed into **one Python integer**, so a
-wide net costs a handful of big-int operations per node. It is measured
-about +200 Elo over classic at tournament time controls, the engine
-still packs to a few kilobytes, and every quantized net is *certified*
-(lane-exactness, incremental == from-scratch, exact antisymmetry) before
-it plays a game. See [nnue_4k/README.md](nnue_4k/README.md) for the
-architecture, the training pipeline, and the measured results.
-
-# Features
-
-1. Built around the simple, but efficient MTD-bi search algorithm, also known as [C*](https://www.chessprogramming.org/NegaC*).
-2. Filled with classic "chess engine tricks" for simpler and faster code.
-3. Efficiently updatable evaluation function through [Piece Square Tables](https://www.chessprogramming.org/Piece-Square_Tables).
-4. Uses standard Python collections and data structures for clarity and efficiency.
-
-# Testing
-
-Sunfish uses pytest for testing. To run the tests:
-
-```bash
-python3.12 -m pytest
+```bat
+python -m pip install chess==1.9.4
 ```
 
-You can also run specific test files:
+Se o comando `python` não funcionar, instale o Python 3.10+ e marque a opção **Add Python to PATH** durante a instalação.
 
-```bash
-python3.12 -m pytest tests/test_mate_puzzles.py
+### 3. Testar antes de abrir o Arena
+
+Execute:
+
+```bat
+arena_sunfish_nnue.bat
 ```
 
-Or even specific tests:
+O motor deve permanecer aguardando comandos UCI. Para encerrar esse teste manual, digite `quit`.
 
-```bash
-python3.12 -m pytest tests/test_mate_puzzles.py::test_mate_in_one
+Também é possível executar um teste automático pelo Prompt:
+
+```bat
+python -c "import subprocess; p=subprocess.run(['cmd','/c','arena_sunfish_nnue.bat'],input=b'uci\\nisready\\nposition startpos\\ngo movetime 1000\\nquit\\n',capture_output=True,timeout=30); print(p.stdout.decode(errors='replace')); print(p.stderr.decode(errors='replace')); assert b'uciok' in p.stdout and b'readyok' in p.stdout and b'bestmove' in p.stdout"
 ```
 
-Make sure you have installed the required dependencies (defined in `pyproject.toml`):
+### 4. Cadastrar no Arena 3.5
 
-```bash
-uv sync  # or: pip install chess tqdm pytest pytest-asyncio
+1. Abra o Arena Chess GUI.
+2. Entre em **Engines → Install New Engine** (o nome pode variar conforme o idioma).
+3. Selecione o arquivo `arena_sunfish_nnue.bat` que veio no pacote.
+4. Escolha o protocolo **UCI**.
+5. Conclua a instalação e selecione o Sunfish NNUE na lista de motores.
+6. Inicie uma partida de teste.
+
+Se a sua instalação do Arena não iniciar arquivos BAT diretamente, cadastre:
+
+- **Programa:** `C:\\Windows\\System32\\cmd.exe`
+- **Parâmetros:** `/c "D:\\Engines\\Sunfish-NNUE\\arena_sunfish_nnue.bat"`
+
+Ajuste o caminho para a pasta em que você extraiu o ZIP.
+
+### 5. Qual arquivo devo escolher?
+
+| Arquivo | Finalidade |
+|---|---|
+| `arena_sunfish_nnue.bat` | Inicializa a variante NNUE com a rede incluída |
+| `nnue_4k\\sunfish_nnue.py` | Código do motor NNUE |
+| `nnue_4k\\packed\\net128.sfnn` | Pesos neurais usados pelo motor |
+| `sunfish.py` | Motor clássico |
+
+**Não cadastre `tools/build/pack.sh`, `.sh` ou o artefato TCEC 4K no Arena do Windows.** Esses arquivos são voltados ao ambiente Unix/competição e a variante compactada tem um UCI reduzido, sem suporte a FEN. Para Arena, use o BAT da distribuição Windows.
+
+Guia completo: [docs/ARENA_35_WINDOWS.md](docs/ARENA_35_WINDOWS.md).
+
+## Como a rede NNUE é treinada?
+
+O treinamento não consiste em alimentar o programa com PGNs diretamente. O treinador atual aprende a partir de posições com avaliações de referência do Stockfish, fornecidas em um dump JSONL comprimido com Zstandard.
+
+Fluxo:
+
+1. Obter um conjunto de avaliações Stockfish em formato compatível (`.jsonl.zst`).
+2. Preparar o ambiente Python, PyTorch e o comando `zstd`.
+3. Executar `nnue_4k/packed/train_packed.py` para ajustar os pesos.
+4. Converter o modelo de treinamento para o formato de inferência `.sfnn`.
+5. Executar a bateria de verificação.
+6. Comparar o novo modelo contra o anterior em partidas controladas, com as mesmas condições.
+
+A rede aprende um **resíduo de avaliação** em relação às tabelas posicionais do Sunfish. O treinamento usa avaliações Stockfish como alvo; isso é aprendizado supervisionado por avaliações, não treinamento por reforço jogando partidas.
+
+### Ambiente de treinamento no Windows
+
+Instale PyTorch para CPU seguindo a página oficial: [Instalação do PyTorch](https://pytorch.org/get-started/locally/). Depois instale as dependências Python:
+
+```bat
+python -m pip install chess==1.9.4
 ```
 
-# Limitations
+Instale também o executável de linha de comando `zstd` para Windows e adicione a pasta que contém `zstd.exe` ao PATH. O script de treinamento chama `zstd -d -c`; instalar somente um pacote Python chamado `zstandard` não substitui esse executável.
 
-Sunfish supports all chess rules, except the 50-move draw rule.
+### Exemplo inicial de treinamento
 
-There are many ways in which you may try to make Sunfish stronger. First you could change from a board representation to a mutable array and add a fast way to enumerate pieces. Then you could implement dedicated capture generation, check detection and check evasions. You could also move everything to bitboards, implement parts of the code in C or experiment with parallel search!
+Coloque o arquivo de dados compatível na raiz do repositório, com o nome `eval_slice.jsonl.zst`. A partir da raiz:
 
-The other way to make Sunfish stronger is to give it more knowledge of chess. The current evaluation function only uses piece square tables - it doesn't even distinguish between midgame and endgame. You can also experiment with more pruning - currently only null move is done - and extensions - currently none are used. Finally Sunfish might benefit from a more advanced move ordering, MVV/LVA and SEE perhaps?
+```bat
+python nnue_4k\\packed\\train_packed.py --data eval_slice.jsonl.zst --N 128 --kb 1 --epochs 3 --batch 1024 --limit 1000000 --losspow 2.6 --factor 1 --cache cache_teste.pkl --out net_teste.pickle
+```
 
-An easy way to get a strong Sunfish is to run it with the
-[PyPy Just-In-Time interpreter](https://pypy.org/) — the launcher at the top
-of `sunfish.py` picks `pypy3` automatically when installed. Measured on the
-current engine (fixed-depth battery, identical node counts): **PyPy 3.11
-searches ~2.7x faster than CPython 3.14** (81 vs 30 knps), worth on the
-order of 100 Elo at fast time controls.
+Este é um **experimento pequeno para validar o ambiente**, não uma configuração de força de torneio. Ele pode consumir bastante memória, especialmente ao carregar as posições em tensores. Comece com um milhão de posições e monitore RAM e tempo.
 
-(Historical footnote: sunfish once ran fastest under PyPy 2.7, and an old
-version of this table said so. Modern sunfish requires Python >= 3.8 —
-the code uses the walrus operator — and modern PyPy 3 has long since
-closed the gap.)
+Depois que o treinamento terminar:
 
+```bat
+python nnue_4k\\packed\\build_ext.py net_teste.pickle net_teste.sfnn
+python nnue_4k\\packed\\verify.py nnue_4k\\sunfish_nnue.py net_teste.sfnn 60 10
+python nnue_4k\\packed\\shapecheck.py nnue_4k\\sunfish_nnue.py net_teste.sfnn
+```
 
-# Family
+O modelo só deve ser considerado candidato depois que a conversão e as verificações forem concluídas. Em seguida, faça partidas de teste contra a rede anterior e contra motores de referência. Uma loss de validação menor, isoladamente, não comprova aumento de Elo.
 
-The sunfish family keeps growing.
-Here is a (very incomplete) list of interesting derivatives:
+**Sobre PGN:** suas partidas PGN podem ser aproveitadas, mas precisam passar por uma etapa adicional: extrair posições, avaliá-las com Stockfish e convertê-las para o formato de dados que o treinador espera. O script atual não lê PGN diretamente.
 
-* [μSunfish](https://github.com/fizban99/micropython-usunfish) - A heavily reworked MicroPython Sunfish derivative for ESP32-class microcontrollers, with bounded memory, stronger search, configurable skill levels, and UCI support.
-* [Numbfish](https://github.com/dimdano/numbfish) - A compact Sunfish-based Python engine that adds an incrementally updated NumPy NNUE evaluation.
-* [sunfish_rs](https://github.com/Recursing/sunfish_rs) - A Rust port of Sunfish that preserves much of its search architecture while using more native Rust representations. ([Lichess bot](https://github.com/Recursing/sunfish_rs)).
-* [Carnatus](https://github.com/zserge/carnatus) - A small Go port of Sunfish intended to keep the engine minimal but readable.
-* [Sunfish.js](https://github.com/foo123/sunfish.js) - A JavaScript port of Sunfish designed to run under Node.js or directly in a browser via a web worker.
-* [Chess.Mojo](https://github.com/vietanhdev/chess.mojo) - A Sunfish-based UCI chess engine used as a proof of concept for the Mojo programming language.
-* [sunfish.lua](https://github.com/soumith/sunfish.lua) - A direct human translation of the classic Sunfish implementation from Python into Lua.
-* [Solefish](https://github.com/asandwhich/solefish) - A C++ port that deliberately follows the original Sunfish program structure closely as a learning exercise.
-* [sunfishNNUE](https://github.com/kennyfrc/sunfishNNUE) - A Sunfish derivative that replaces its classical evaluation with NNUE evaluation using Stockfish-style neural networks.
-* [Moonfish](https://github.com/walker8088/moonfish) - A Sunfish-derived engine adapted from Western chess to Chinese chess/Xiangqi with UCCI support.
-* [ParallelChessAI](https://github.com/HarshithBolar/ParallelChessAI) - A Sunfish-derived experiment investigating parallelization of chess-engine search.
-* [numworks_usunfish](https://github.com/fizban99/numworks_usunfish) - A μSunfish adaptation designed to run as a playable chess engine on NumWorks calculators.
-* [chess-badger2040](https://github.com/niutech/chess-badger2040) - A standalone offline chess game that embeds a MicroPython Sunfish port on the RP2040-based Badger 2040 e-ink device.
-* [micropython-sunfish](https://github.com/jacklinquan/micropython-sunfish) - An early port of Sunfish to MicroPython for running the engine on constrained embedded hardware.
-* [peterhinch/micropython-sunfish](https://github.com/peterhinch/micropython-sunfish) - Another independent MicroPython adaptation that makes Sunfish usable as an embedded chess-engine component.
-* [Vector-Anki-Sunfish](https://github.com/mth75/Vector-Anki-Sunfish) - A project integrating Sunfish with the Anki Vector robot to let the robot participate in chess.
-* [chess-genetic-algorithm-sunfish](https://github.com/Daspy11/chess-genetic-algorithm-sunfish) - An experimental Sunfish derivative using genetic algorithms to evolve or tune chess-engine parameters.
-* [sunfishDDA](https://github.com/zqigolden/sunfishDDA) - A Sunfish experiment exploring dynamic difficulty adjustment rather than simply maximizing engine strength.
-* [Blindfold-Sunfish](https://github.com/sjqtentacles/Blindfold-Sunfish) - A Sunfish modification aimed at blindfold chess and alternative ways of interacting with the engine.
-* [Moonfish](https://moonfish.cc/) - A tiny C chess engine originally inspired by Sunfish that subsequently developed its own substantially different implementation and search approach.
+O guia detalhado, incluindo os parâmetros do treinamento e cuidados com os dados, está em [nnue_4k/README.md](nnue_4k/README.md).
 
-# License
+## Modificar o motor
 
-[GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.en.html)
+- `sunfish.py`: implementação clássica, busca, protocolo básico e avaliação PST.
+- `nnue_4k/sunfish_nnue.py`: implementação NNUE e integração dos pesos.
+- `nnue_4k/packed/train_packed.py`: arquitetura e rotina de treinamento.
+- `nnue_4k/packed/pnet.py`: construção, quantização e representação dos pesos.
+- `nnue_4k/packed/verify.py`: verificações de consistência da rede.
+- `sunfish_ui/uci.py`: driver UCI avançado usado pelas interfaces gráficas.
+
+Preserve os arquivos originais ao experimentar. Crie uma cópia de pesos com outro nome e valide cada alteração antes de substituir a rede distribuída.
+
+## GitHub Actions
+
+O workflow **Windows — pacote para Arena 3.5**:
+
+- roda em Windows hospedado pelo GitHub;
+- instala Python;
+- executa um teste UCI da variante NNUE;
+- monta um ZIP com o motor, o driver, a rede e o BAT;
+- publica o ZIP como artefato da execução.
+
+O workflow não transforma o Python em um `.exe` nativo. Ele prepara uma distribuição Windows pronta para ser executada com Python instalado. O workflow de Release existente também mantém os artefatos de distribuição já definidos pelo projeto.
+
+## Testes locais
+
+Instale as dependências de desenvolvimento e execute:
+
+```bash
+python -m pip install chess==1.9.4 pytest flake8
+python -m pytest
+```
+
+Para verificar especificamente a rede NNUE distribuída:
+
+```bash
+python nnue_4k/packed/verify.py nnue_4k/sunfish_nnue.py nnue_4k/packed/net128.sfnn 60 10
+```
+
+## Limitações conhecidas
+
+- O Sunfish não implementa a regra de empate por 50 lances.
+- O artefato TCEC compacto da variante NNUE não aceita posições FEN; use a variante completa para Arena e testes com livros EPD/FEN.
+- O treinador atual usa avaliações Stockfish em JSONL/Zstandard; não importa PGN diretamente.
+- A rede distribuída e o motor compacto não formam, atualmente, um pacote total de 4.096 bytes.
+
+## Créditos e licença
+
+Fork de [Thomas Ahle / Sunfish](https://github.com/thomasahle/sunfish). Licença GNU GPL v3. Consulte [LICENSE.md](LICENSE.md).
