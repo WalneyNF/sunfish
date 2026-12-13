@@ -193,3 +193,14 @@ python nnue_4k/packed/verify.py nnue_4k/sunfish_nnue.py nnue_4k/packed/net128.sf
 ## Créditos e licença
 
 Fork de [Thomas Ahle / Sunfish](https://github.com/thomasahle/sunfish). Licença GNU GPL v3. Consulte [LICENSE.md](LICENSE.md).
+
+## Laboratório visual de redes neurais (Windows)
+
+O primeiro módulo didático do **Sunfish Neural Studio** permite visualizar uma rede pequena e interativa, alterar entradas, pesos e bias e observar o cálculo forward pass em tempo real. Esta tela é educacional: ainda não carrega nem modifica os pesos NNUE reais do motor.
+
+1. Baixe ou atualize o repositório.
+2. Execute `start_neural_studio.bat` na raiz.
+3. O navegador abrirá em `http://127.0.0.1:8765`.
+4. Para encerrar, feche a janela do Prompt de Comando.
+
+O módulo didático é a primeira etapa. A inspeção de arquivos NNUE reais, treinamento acompanhado e importação/seleção de PGNs serão implementados como etapas separadas, sem substituir a rede usada pelo Arena.
