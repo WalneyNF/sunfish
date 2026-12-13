@@ -40,7 +40,7 @@ python prepare_pgn_training.py --pgn "%PGN%" --stockfish "%SF%" --out "%EXP%\pos
 if errorlevel 1 goto :error
 echo.
 echo [3/3] Treinando NNUE em CPU e registrando metricas...
-python nnue_4k\packed\train_packed.py --data "%EXP%\positions.jsonl.zst" --N 128 --kb 1 --epochs %EPOCHS% --batch 256 --limit %MAX% --quiet 0 --threads %THREADS% --cache "%EXP%\positions-cache.pkl" --out "%EXP%\network.pickle" --telemetry-dir "%EXP%\telemetry"
+python nnue_4k\packed\train_packed.py --data "%EXP%\positions.jsonl.zst" --N 128 --kb 1 --epochs %EPOCHS% --batch 256 --limit %MAX% --quiet 0 --threads %THREADS% --cache "%EXP%\positions-cache.pkl" --out "%EXP%\network.pickle"
 if errorlevel 1 goto :error
 echo.
 echo Convertendo a melhor rede para formato compactado...
