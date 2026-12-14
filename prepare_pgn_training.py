@@ -84,8 +84,8 @@ def main():
                                                 raise
                                     board.push(move)
                                     if not under_limit(): break
-                                if total_positions>=args.max_positions: break
-                        if total_positions>=args.max_positions: break
+                                if not under_limit(): break
+                        if not under_limit(): break
             if total_positions==0: raise SystemExit("Nenhuma posição válida foi avaliada. Verifique PGN, Stockfish e limites.")
             print(f"Compactando {total_positions:,} posições...",flush=True)
             if zstd is not None:
