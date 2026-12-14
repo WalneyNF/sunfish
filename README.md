@@ -254,3 +254,30 @@ Configuração inicial recomendada para CPU: profundidade 8–10, até 20.000 po
 ### Inspecionar o forward pass e a backpropagation com pesos reais
 O treinamento também exporta training_runs\NOME\trained-network.json, contendo a matriz float E, bias, pesos de saída e tabelas PST. Execute abrir_training_monitor.bat e acesse http://127.0.0.1:8765/real_network_lab.html. Carregue esse JSON, informe uma FEN e a avaliação-alvo Stockfish em centipawns e clique em Executar forward + backprop.
 O laboratório calcula as ativações reais dos neurônios, a avaliação PST + resíduo NNUE, a loss e gradientes de um exemplo para E, bias e v. Ele não atualiza pesos; quem realiza as atualizações é o train_packed.py. O exportador usa pickle gerado localmente pelo próprio treinamento: nunca forneça a ele um pickle baixado de origem desconhecida.
+
+## Biblioteca permanente de partidas PGN (SQLite)
+
+O módulo **Biblioteca de partidas** mantém um acervo local independente do motor e dos pesos NNUE. A importação não seleciona jogadores, resultados, datas nem limites de partidas: ela percorre todos os arquivos PGN da pasta (incluindo subpastas), um PGN individual ou todos os membros `.pgn` de um ZIP.
+
+### Iniciar no Windows
+
+1. Extraia/atualize o repositório.
+2. Execute `abrir_biblioteca_pgn.bat`.
+3. Informe o caminho completo de uma pasta com seus PGNs, de um arquivo `.pgn` ou de um `.zip`.
+4. Clique em **Importar tudo**. A interface informa o andamento por arquivo; o console também mostra contagens durante a leitura.
+5. Use os filtros depois da importação para pesquisar e preparar a seleção de treinamento.
+
+O banco padrão é `chess_archive/library.sqlite3`. Ele mantém o PGN completo, tags (jogadores, evento, data, ECO, resultado e Elo), hash de deduplicação e vínculo com cada arquivo de origem. Ao importar novamente um arquivo, partidas já conhecidas não são duplicadas no catálogo, mas a nova origem fica registrada. Partidas com erros de parsing são contabilizadas separadamente; não são silenciosamente tratadas como partidas válidas.
+
+### Selecionar partidas para treinamento
+
+Na interface, aplique filtros e use **Exportar seleção para treino**. O sistema cria `training_runs/NOME/selected_games.pgn`, sem modificar o acervo. Esse PGN pode ser informado depois ao fluxo existente `treinar_pgn.bat`, que extrai posições e solicita avaliações do Stockfish. O limite de posições desse treinador é um parâmetro separado do número de partidas guardadas no banco.
+
+### Importação pela linha de comando
+
+```bat
+python -m chess_archive.import_cli "D:\Partidas\PGN"
+python -m chess_archive.import_cli "D:\colecao.zip"
+```
+
+A biblioteca usa SQLite com WAL e índices. Faça cópias de segurança do arquivo `library.sqlite3` com o servidor encerrado; os arquivos `-wal` e `-shm`, quando presentes, fazem parte do estado temporário do banco enquanto ele está aberto.
