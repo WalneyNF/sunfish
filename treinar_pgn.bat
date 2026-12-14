@@ -48,10 +48,14 @@ echo.
 echo Convertendo a melhor rede para formato compactado...
 python nnue_4k\packed\build_ext.py "%EXP%\network.pickle" "%EXP%\network.sfnn"
 if errorlevel 1 goto :error
+echo Exportando pesos float para o visualizador real...
+python export_training_network.py "%EXP%\network.pickle" --output "%EXP%\trained-network.json"
+if errorlevel 1 goto :error
 echo.
 echo ==========================================================
 echo TREINAMENTO CONCLUIDO
 echo Rede: %EXP%\network.sfnn
+echo Pesos float: %EXP%\trained-network.json
 echo Metricas: %EXP%\telemetry\metrics.json
 echo ==========================================================
 echo Para testar no Arena, use o caminho da rede na configuracao do motor.
