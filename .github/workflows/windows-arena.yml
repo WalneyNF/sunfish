@@ -21,13 +21,16 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar dependência UCI
-        run: python -m pip install chess==1.9.4
+        run: python -m pip install chess==1.9.4 pytest
 
       - name: Testar sintaxe dos motores
         run: |
           python -m py_compile sunfish.py
           python -m py_compile nnue_4k/sunfish_nnue.py
           python -m py_compile sunfish_ui/uci.py
+
+      - name: Testar troca de rede pela opção UCI EvalFile
+        run: python -m pytest nnue_4k/tests/test_evalfile_uci.py -q
 
       - name: Teste UCI do Sunfish NNUE
         shell: pwsh
