@@ -106,8 +106,14 @@ def create_experiment(db, name, spec, sql=None, params=None, seed=42):
         ids = [r[0] for r in db.execute(query, bound).fetchall()]
     if not ids: raise ValueError("Nenhuma partida corresponde à consulta.")
     if len(ids) > 1000000: raise ValueError("O experimento excede um milhão de partidas.")
-    placeholders = ",".join("?" for _ in ids)
-    rows = db.execute(f"SELECT id, fingerprint, pgn FROM games WHERE id IN ({placeholders})", ids).fetchall()
+    # SQLite antigo limita variáveis por instrução (frequentemente 999).
+    # Buscar em blocos mantém compatibilidade mesmo com acervos grandes.
+    unique_ids = list(dict.fromkeys(ids))
+    rows = []
+    for start in range(0, len(unique_ids), 800):
+        chunk = unique_ids[start:start + 800]
+        placeholders = ",".join("?" for _ in chunk)
+        rows.extend(db.execute(f"SELECT id, fingerprint, pgn FROM games WHERE id IN ({placeholders})", chunk).fetchall())
     rows = sorted(rows, key=lambda r: hashlib.sha256((str(seed) + r["fingerprint"]).encode()).hexdigest())
     total = len(rows)
     train_end = int(total * 0.8)
