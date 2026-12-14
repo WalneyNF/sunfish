@@ -16,8 +16,8 @@
 <div class="notice">Este painel executa os scripts Python reais do projeto. A preparação usa Stockfish para avaliar posições; o treinamento usa PyTorch na CPU. O modo <b>Todas as partidas</b> não aplica limite artificial de posições.</div>
 <div class="layout"><section>
  <div class="panel"><h2><span class="num">01</span> Origem dos dados e ferramentas</h2>
-  <div class="field"><label>Pasta com seus arquivos PGN</label><div class="pathrow"><input id="pgn" value="D:\engines\maia-chess\kasparov_academy\datasets\o-deville" placeholder="D:\caminho\para\PGNs"><button class="btn secondary" onclick="browse('pgn')">Procurar</button></div></div>
-  <div class="field"><label>Executável Stockfish</label><div class="pathrow"><input id="sf" value="D:\arena35\Engines\stockfish\stockfish.exe"><button class="btn secondary" onclick="browse('sf')">Procurar</button></div></div>
+  <div class="field"><label>Pasta com seus arquivos PGN</label><div class="pathrow"><input id="pgn" value="D:\download\Xadrez\pgns_zip" placeholder="D:\caminho\para\PGNs"><button class="btn secondary" onclick="browse('pgn')">Procurar</button></div></div>
+  <div class="field"><label>Executável Stockfish</label><div class="pathrow"><input id="sf" value="D:\engines\stockfish19\stockfish.exe"><button class="btn secondary" onclick="browse('sf')">Procurar</button></div></div>
   <div class="row"><button class="btn secondary" id="scan">⌕ Analisar pasta PGN</button><span id="scanStatus" class="state">Aguardando análise</span></div>
   <p class="hint">A análise percorre os PGNs para contar as partidas. Não inicia avaliação Stockfish nem altera seus arquivos.</p>
  </div>
