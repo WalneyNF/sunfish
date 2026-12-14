@@ -63,6 +63,16 @@ def main():
                                     print(f"  PGN com erro ignorado: {game.errors[0]}",flush=True)
                                     continue
                                 board=game.board()
+                                moves_uci=[move.uci() for move in game.mainline_moves()]
+                                identity=game.headers.get("FEN","startpos")+"|"+ " ".join(moves_uci)
+                                digest=hashlib.sha256(identity.encode("utf-8")).hexdigest()
+                                if digest in seen_games:
+                                    duplicate_games+=1
+                                    if duplicate_games%100==1:
+                                        print(f"  Partidas repetidas ignoradas: {duplicate_games:,}",flush=True)
+                                    continue
+                                seen_games.add(digest)
+                                unique_games+=1
                                 for ply,move in enumerate(game.mainline_moves(),start=1):
                                     if ply>=args.min_ply and (ply-args.min_ply)%args.every_plies==0:
                                         fen=board.fen()
