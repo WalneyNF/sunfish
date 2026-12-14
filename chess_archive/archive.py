@@ -49,7 +49,7 @@ class ChessArchive:
         self.db.commit()
         self.backfill_time_controls()
     def backfill_time_controls(self):
-        rows=self.db.execute("SELECT id,pgn FROM games WHERE time_control=''").fetchall()
+        rows=self.db.execute("SELECT id,pgn FROM games WHERE time_control='' OR (time_class='unknown' AND pgn LIKE '%[TimeControl %')").fetchall()
         for row in rows:
             try:
                 game=chess.pgn.read_game(io.StringIO(row["pgn"]))
