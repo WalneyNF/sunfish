@@ -5,3 +5,21 @@ def test_all_games_and_duplicate(tmp_path):
   a=db.import_path(p); assert (a["read"],a["added"],a["duplicates"])==(2,2,0)
   b=db.import_path(p); assert (b["read"],b["added"],b["duplicates"])==(2,0,2)
   assert db.stats()["games"]==2
+
+def test_import_directory_and_zip(tmp_path):
+ import zipfile
+ folder=tmp_path/"pgns"; folder.mkdir()
+ one='[Event "One"]\n[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n'
+ two='[Event "Two"]\n[White "C"]\n[Black "D"]\n[Result "0-1"]\n\n1. d4 d5 0-1\n'
+ (folder/"a.pgn").write_text(one,encoding="utf-8")
+ (folder/"b.pgn").write_text(two,encoding="utf-8")
+ with ChessArchive(tmp_path/"library.sqlite3") as db:
+  result=db.import_path(folder)
+  assert result["files"]==2 and result["read"]==2 and result["added"]==2
+  archive=tmp_path/"more.zip"
+  with zipfile.ZipFile(archive,"w") as z:
+   z.writestr("nested/c.pgn",one)
+   z.writestr("nested/d.pgn",two)
+  result=db.import_path(archive)
+  assert result["files"]==2 and result["read"]==2 and result["added"]==0 and result["duplicates"]==2
+  assert db.stats()["games"]==2
