@@ -906,7 +906,7 @@ def main():
         print("info string driver", _drv.__file__, "v%d" % _ver,
               "nodes" if _nodes else "NO-NODES", "fen" if _fen else "NO-FEN",
               flush=True)
-        REQUIRED_DRIVER = 2      # raise with DRIVER_VERSION, same commit
+        REQUIRED_DRIVER = 3      # EvalFile reload requires driver v3
         if _ver < REQUIRED_DRIVER:
             raise SystemExit(
                 "sunfish_ui driver at %s is version %d, need >= %d. This is a "
