@@ -36,8 +36,14 @@ PRESETS = [
     {"id":"long","name":"Partidas longas (60+ lances)","description":"Pelo menos 120 meios-lances.","logic":"AND","conditions":[{"field":"ply_count","op":"gte","value":120}]},
     {"id":"short","name":"Partidas curtas (até 30 lances)","description":"No máximo 60 meios-lances.","logic":"AND","conditions":[{"field":"ply_count","op":"lte","value":60}]},
     {"id":"rated_gm","name":"Partidas com Elo 2500+","description":"Ambos os jogadores com Elo registrado de pelo menos 2500.","logic":"AND","conditions":[{"field":"white_elo","op":"gte","value":2500},{"field":"black_elo","op":"gte","value":2500}]},
-    {"id":"modern","name":"Partidas modernas (2010+)","description":"Partidas com data a partir de 2010.","logic":"AND","conditions":[{"field":"date","op":"gte","value":"2010.01.01"}]},
-    {"id":"openings","name":"Aberturas (ECO A–E)","description":"Partidas classificadas nos grupos ECO A, B, C, D ou E.","logic":"OR","conditions":[{"field":"eco","op":"starts","value":"A"},{"field":"eco","op":"starts","value":"B"},{"field":"eco","op":"starts","value":"C"},{"field":"eco","op":"starts","value":"D"},{"field":"eco","op":"starts","value":"E"}]},
+    {"id":"modern","name":"Partidas modernas (2010+)","description":"Partidas com data conhecida a partir de 2010.","logic":"AND","conditions":[{"field":"date","op":"gte","value":"2010.01.01"},{"field":"date","op":"not_equals","value":"????.??.??"}]},
+    {"id":"white_wins","name":"Vitórias das brancas","description":"Partidas com resultado 1-0.","logic":"AND","conditions":[{"field":"result","op":"equals","value":"1-0"}]},
+    {"id":"black_wins","name":"Vitórias das pretas","description":"Partidas com resultado 0-1.","logic":"AND","conditions":[{"field":"result","op":"equals","value":"0-1"}]},
+    {"id":"eco_a","name":"ECO A · Aberturas de flanco","description":"Partidas classificadas no grupo ECO A.","logic":"AND","conditions":[{"field":"eco","op":"starts","value":"A"}]},
+    {"id":"eco_b","name":"ECO B · Defesas semiabertas","description":"Partidas classificadas no grupo ECO B.","logic":"AND","conditions":[{"field":"eco","op":"starts","value":"B"}]},
+    {"id":"eco_c","name":"ECO C · Aberturas abertas","description":"Partidas classificadas no grupo ECO C.","logic":"AND","conditions":[{"field":"eco","op":"starts","value":"C"}]},
+    {"id":"eco_d","name":"ECO D · Aberturas fechadas","description":"Partidas classificadas no grupo ECO D.","logic":"AND","conditions":[{"field":"eco","op":"starts","value":"D"}]},
+    {"id":"eco_e","name":"ECO E · Defesas indianas","description":"Partidas classificadas no grupo ECO E.","logic":"AND","conditions":[{"field":"eco","op":"starts","value":"E"}]},
 ]
 
 def build_query(spec):
