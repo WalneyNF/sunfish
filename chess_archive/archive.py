@@ -188,14 +188,37 @@ class ChessArchive:
         rows=self.db.execute("SELECT id,white,black,result,event,date,eco,white_elo,black_elo,ply_count FROM games"+clause+" ORDER BY id DESC LIMIT ? OFFSET ?",args+[max(1,min(int(limit),1000000)),max(0,int(offset))]).fetchall()
         return {"total":total,"games":[dict(r) for r in rows]}
     def export_selection(self,filters,name):
-        result=self.search(filters,limit=1000000,offset=0); total=result["total"]
+        f=filters or {}; where=[]; args=[]
+        for key,col in (("white","white"),("black","black"),("event","event"),("eco","eco"),("result","result")):
+            if f.get(key): where.append(col+" LIKE ?"); args.append("%"+str(f[key])+"%")
+        if f.get("player"):
+            where.append("(white LIKE ? OR black LIKE ?)")
+            args.extend(["%"+str(f["player"])+"%"]*2)
+        for key,col,op in (("date_from","date",">="),("date_to","date","<="),("min_elo","white_elo",">="),("max_elo","white_elo","<=")):
+            if f.get(key) not in (None,""):
+                where.append(col+op+"?")
+                args.append(f[key])
+        clause=(" WHERE "+" AND ".join(where)) if where else ""
+        count_cursor=self.db.execute("SELECT count(*) FROM games"+clause,args)
+        total=count_cursor.fetchone()[0]
+        count_cursor.close()
         if total>1000000: raise ValueError("Seleção acima de um milhão de partidas; divida por filtros.")
-        ids=[r["id"] for r in result["games"]]
-        if not ids: raise ValueError("Nenhuma partida corresponde aos filtros.")
+        if not total: raise ValueError("Nenhuma partida corresponde aos filtros.")
         safe="".join(c for c in name if c.isalnum() or c in "-_ ").strip() or time.strftime("experimento_%Y%m%d_%H%M%S")
-        out=Path("training_runs")/safe; out.mkdir(parents=True,exist_ok=True); target=out/"selected_games.pgn"; digest=hashlib.sha256()
-        with target.open("w",encoding="utf-8",newline="\n") as dst:
-            for row in self.db.execute("SELECT fingerprint,pgn FROM games WHERE id IN ("+",".join("?" for _ in ids)+") ORDER BY id",ids):
-                dst.write(row["pgn"]+"\n\n"); digest.update(row["fingerprint"].encode())
-        fp=digest.hexdigest(); self.db.execute("INSERT INTO experiments(name,filter_json,game_count,pgn_path,fingerprint) VALUES(?,?,?,?,?)",(safe,json.dumps(filters,ensure_ascii=False),len(ids),str(target.resolve()),fp)); self.db.commit()
-        return {"count":len(ids),"path":str(target.resolve()),"fingerprint":fp}
+        out=Path("training_runs")/safe
+        out.mkdir(parents=True,exist_ok=True)
+        target=out/"selected_games.pgn"
+        digest=hashlib.sha256()
+        export_cursor=self.db.execute("SELECT fingerprint,pgn FROM games"+clause+" ORDER BY id",args)
+        with target.open("w",encoding="utf-8",newline="\\n") as dst:
+            for row in export_cursor:
+                dst.write(row["pgn"]+"\\n\\n")
+                digest.update(row["fingerprint"].encode())
+        export_cursor.close()
+        fp=digest.hexdigest()
+        experiment_cursor=self.db.cursor()
+        experiment_cursor.execute("INSERT INTO experiments(name,filter_json,game_count,pgn_path,fingerprint) VALUES(?,?,?,?,?)",
+            (safe,json.dumps(filters,ensure_ascii=False),total,str(target.resolve()),fp))
+        experiment_cursor.close()
+        self.db.commit()
+        return {"count":total,"path":str(target.resolve()),"fingerprint":fp}
