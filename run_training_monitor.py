@@ -34,7 +34,7 @@ def main():
     # Snapshot statistics from the trainer's own freshly generated pickle.
     network=None
     for i,arg in enumerate(args[:-1]):
-        if arg=="--out": network=Path(args[i+1])
+        if arg=="--float-out": network=Path(args[i+1])
     snapshot=None
     if network and network.exists():
         with network.open("rb") as f: model=pickle.load(f)
