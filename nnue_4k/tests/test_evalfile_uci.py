@@ -4,6 +4,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import time
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -21,22 +22,27 @@ def test_arena_evalfile_option_switches_network_with_spaces(tmp_path):
     env = os.environ.copy()
     env["SF_NET"] = str(NET_A)
     env["TM_MANAGER"] = "legacy"
-    commands = (
-        "uci\n"
-        f'setoption name EvalFile value "{selected}"\n'
-        "uci\n"
-        "isready\n"
-        "quit\n"
-    )
-    result = subprocess.run(
+    commands = [
+        "uci\n",
+        f'setoption name EvalFile value "{selected}"\n',
+        "uci\n",
+        "isready\n",
+        "quit\n",
+    ]
+    process = subprocess.Popen(
         [sys.executable, str(ENGINE)],
-        input=commands,
-        text=True,
-        capture_output=True,
-        cwd=ROOT,
-        env=env,
-        timeout=90,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, cwd=ROOT, env=env,
     )
+    for command in commands:
+        process.stdin.write(command)
+        process.stdin.flush()
+        time.sleep(0.05)
+    process.stdin.close()
+    stdout = process.stdout.read()
+    stderr = process.stderr.read()
+    process.wait(timeout=90)
+    result = type("Result", (), {"returncode": process.returncode, "stdout": stdout, "stderr": stderr})()
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "option name EvalFile type string default" in output
