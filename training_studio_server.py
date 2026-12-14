@@ -64,14 +64,18 @@ def count_pgn_stream(stream, chess_pgn):
     return total
 
 def stage_pgn_folder(source, destination):
+    source = Path(source)
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
-    loose = sorted([p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".pgn"])
-    archives = sorted([p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".zip"])
+    if source.is_file():
+        loose = [source] if source.suffix.lower() == ".pgn" else []
+        archives = [source] if source.suffix.lower() == ".zip" else []
+    else:
+        loose = sorted(p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".pgn")
+        archives = sorted(p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".zip")
     copied = 0
     for file_path in loose:
-        rel = file_path.relative_to(source)
-        target = destination / "loose" / rel
+        target = destination / "loose" / file_path.name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file_path, target)
         copied += 1
@@ -139,39 +143,43 @@ class Handler(SimpleHTTPRequestHandler):
             data = self.read_json()
             if path == "/api/scan":
                 folder = safe_path(data.get("pgn_folder",""), True)
-                if not folder.is_dir(): raise ValueError("A origem precisa ser uma pasta.")
-                loose = sorted([p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".pgn"])
-                archives = sorted([p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".zip"])
+                if not (folder.is_dir() or (folder.is_file() and folder.suffix.lower() in (".zip", ".pgn"))):
+                    raise ValueError("Selecione uma pasta, um arquivo ZIP ou um PGN.")
+                if folder.is_file():
+                    loose = [folder] if folder.suffix.lower() == ".pgn" else []
+                    archives = [folder] if folder.suffix.lower() == ".zip" else []
+                else:
+                    loose = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".pgn")
+                    archives = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".zip")
                 total_files = len(loose)
                 total_games = 0
                 samples = [str(p) for p in loose[:8]]
                 try:
                     import chess.pgn
-                    for f in loose:
-                        with f.open("r", encoding="utf-8-sig", errors="replace") as stream:
+                    for file_path in loose:
+                        with file_path.open("r", encoding="utf-8-sig", errors="replace") as stream:
                             total_games += count_pgn_stream(stream, chess.pgn)
                     for archive in archives:
-                        try:
-                            with zipfile.ZipFile(archive) as zf:
-                                for info in zf.infolist():
-                                    if info.is_dir() or not info.filename.lower().endswith(".pgn"):
-                                        continue
-                                    total_files += 1
-                                    if len(samples) < 8:
-                                        samples.append(str(archive) + " :: " + info.filename)
-                                    with zf.open(info, "r") as raw:
-                                        with io.TextIOWrapper(raw, encoding="utf-8-sig", errors="replace") as stream:
-                                            total_games += count_pgn_stream(stream, chess.pgn)
-                        except (zipfile.BadZipFile, OSError) as exc:
-                            add_log("ZIP ignorado durante análise: " + str(archive) + " · " + str(exc))
+                        with zipfile.ZipFile(archive) as zf:
+                            for info in zf.infolist():
+                                if info.is_dir() or not info.filename.lower().endswith(".pgn"):
+                                    continue
+                                total_files += 1
+                                if len(samples) < 8:
+                                    samples.append(str(archive) + " :: " + info.filename)
+                                with zf.open(info, "r") as raw:
+                                    with io.TextIOWrapper(raw, encoding="utf-8-sig", errors="replace") as stream:
+                                        total_games += count_pgn_stream(stream, chess.pgn)
                 except ImportError:
                     total_games = None
+                except (zipfile.BadZipFile, OSError) as exc:
+                    raise ValueError("Não foi possível ler a origem PGN/ZIP: " + str(exc))
                 return self.send_json({"files":total_files,"archives":len(archives),"games":total_games,
                                        "folder":str(folder),"sample":samples})
             if path == "/api/prepare":
                 pgn = safe_path(data.get("pgn_folder",""), True)
                 sf = safe_path(data.get("stockfish",""), True)
-                if not pgn.is_dir() or not sf.is_file(): raise ValueError("Confira a pasta PGN e o executável Stockfish.")
+                if not (pgn.is_dir() or (pgn.is_file() and pgn.suffix.lower() in (".zip", ".pgn"))) or not sf.is_file(): raise ValueError("Selecione uma pasta, um arquivo ZIP/PGN válido e o executável Stockfish.")
                 name = "".join(c for c in data.get("experiment","dataset_completo") if c.isalnum() or c in "-_").strip("._")
                 if not name: raise ValueError("Nome do experimento inválido.")
                 outdir = ROOT / "training_runs" / name
@@ -216,7 +224,11 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/stop":
                 with LOCK: proc=JOB.get("process")
                 if proc and proc.poll() is None:
-                    proc.terminate(); add_log("Solicitado encerramento do processo.")
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, text=True)
+                    else:
+                        proc.terminate()
+                    add_log("Solicitado encerramento da tarefa e dos processos filhos.")
                     return self.send_json({"ok":True})
                 return self.send_json({"error":"Nenhum processo ativo."},409)
             raise ValueError("Endpoint desconhecido.")
