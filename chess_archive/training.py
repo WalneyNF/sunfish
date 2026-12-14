@@ -93,7 +93,10 @@ def run_safe_sql(db, sql, limit=1000):
         if "id" not in names:
             raise ValueError("A consulta precisa retornar a coluna id para identificar as partidas.")
         rows = cur.fetchmany(limit + 1)
-        total = db.execute("SELECT count(*) FROM (" + sql + ")").fetchone()[0]
+        count_cursor = db.execute("SELECT count(*) FROM (" + sql + ")")
+        total = count_cursor.fetchone()[0]
+        count_cursor.close()
+        cur.close()
         return {"columns": names, "games": [dict(zip(names, row)) for row in rows[:limit]], "total": total, "truncated": total > limit}
     finally:
         db.set_authorizer(None)
@@ -109,7 +112,9 @@ def create_experiment(db, name, spec, sql=None, params=None, seed=42):
         if result["truncated"]: raise ValueError("A consulta excedeu o limite de um milhão de partidas.")
     else:
         query, bound = build_query(spec)
-        ids = [r[0] for r in db.execute(query, bound).fetchall()]
+        id_cursor = db.execute(query, bound)
+        ids = [r[0] for r in id_cursor.fetchall()]
+        id_cursor.close()
     if not ids: raise ValueError("Nenhuma partida corresponde à consulta.")
     if len(ids) > 1000000: raise ValueError("O experimento excede um milhão de partidas.")
     # SQLite antigo limita variáveis por instrução (frequentemente 999).
@@ -119,7 +124,9 @@ def create_experiment(db, name, spec, sql=None, params=None, seed=42):
     for start in range(0, len(unique_ids), 800):
         chunk = unique_ids[start:start + 800]
         placeholders = ",".join("?" for _ in chunk)
-        rows.extend(db.execute(f"SELECT id, fingerprint, pgn FROM games WHERE id IN ({placeholders})", chunk).fetchall())
+        chunk_cursor = db.execute(f"SELECT id, fingerprint, pgn FROM games WHERE id IN ({placeholders})", chunk)
+        rows.extend(chunk_cursor.fetchall())
+        chunk_cursor.close()
     rows = sorted(rows, key=lambda r: hashlib.sha256((str(seed) + r["fingerprint"]).encode()).hexdigest())
     total = len(rows)
     train_end = int(total * 0.8)
@@ -150,7 +157,9 @@ def create_experiment(db, name, spec, sql=None, params=None, seed=42):
     }
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "selection.sql").write_text(query_text + ("\n-- parâmetros: " + json.dumps(query_params, ensure_ascii=False) if query_params else "") + "\n", encoding="utf-8")
-    db.execute("INSERT INTO experiments(name,filter_json,game_count,pgn_path,fingerprint) VALUES(?,?,?,?,?)",
+    experiment_cursor = db.cursor()
+    experiment_cursor.execute("INSERT INTO experiments(name,filter_json,game_count,pgn_path,fingerprint) VALUES(?,?,?,?,?)",
                (safe, json.dumps({"spec":spec,"sql":sql,"seed":seed}, ensure_ascii=False), total, str((out/"train.pgn").resolve()), fingerprint))
+    experiment_cursor.close()
     db.commit()
     return {"name":safe,"count":total,"splits":manifest["splits"],"directory":str(out.resolve()),"files":manifest["files"],"manifest":str((out/"manifest.json").resolve()),"fingerprint":fingerprint}
