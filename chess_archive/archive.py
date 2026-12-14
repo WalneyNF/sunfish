@@ -1,0 +1,117 @@
+from __future__ import annotations
+import hashlib, io, json, sqlite3, time, zipfile
+from pathlib import Path
+try:
+    import chess.pgn
+except ImportError as exc:
+    raise RuntimeError("Instale python-chess: python -m pip install chess==1.9.4") from exc
+
+SCHEMA = """
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT, source_path TEXT NOT NULL, files_seen INTEGER NOT NULL DEFAULT 0, games_read INTEGER NOT NULL DEFAULT 0, games_added INTEGER NOT NULL DEFAULT 0, duplicates INTEGER NOT NULL DEFAULT 0, invalid_games INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'running', details TEXT);
+CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY, import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE, path TEXT NOT NULL, file_size INTEGER NOT NULL DEFAULT 0, games_read INTEGER NOT NULL DEFAULT 0, games_added INTEGER NOT NULL DEFAULT 0, duplicates INTEGER NOT NULL DEFAULT 0, invalid_games INTEGER NOT NULL DEFAULT 0, error TEXT);
+CREATE TABLE IF NOT EXISTS games(id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, pgn TEXT NOT NULL, white TEXT NOT NULL DEFAULT '?', black TEXT NOT NULL DEFAULT '?', result TEXT NOT NULL DEFAULT '*', event TEXT NOT NULL DEFAULT '?', site TEXT NOT NULL DEFAULT '?', date TEXT NOT NULL DEFAULT '????.??.??', eco TEXT NOT NULL DEFAULT '', white_elo INTEGER, black_elo INTEGER, ply_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS game_sources(game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE, source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE, PRIMARY KEY(game_id,source_id));
+CREATE TABLE IF NOT EXISTS experiments(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, filter_json TEXT NOT NULL, game_count INTEGER NOT NULL, pgn_path TEXT NOT NULL, fingerprint TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_games_players ON games(white,black);
+CREATE INDEX IF NOT EXISTS idx_games_date ON games(date);
+CREATE INDEX IF NOT EXISTS idx_games_result ON games(result);
+CREATE INDEX IF NOT EXISTS idx_games_elo ON games(white_elo,black_elo);
+CREATE INDEX IF NOT EXISTS idx_game_sources_source ON game_sources(source_id);
+"""
+
+class ChessArchive:
+    def __init__(self, db_path):
+        self.db_path=Path(db_path).resolve(); self.db_path.parent.mkdir(parents=True,exist_ok=True)
+        self.db=sqlite3.connect(self.db_path,timeout=30); self.db.row_factory=sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys=ON"); self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.executescript(SCHEMA); self.db.commit()
+    def close(self): self.db.close()
+    def __enter__(self): return self
+    def __exit__(self,*args): self.close()
+    @staticmethod
+    def _elo(value):
+        try: return int(value)
+        except (TypeError,ValueError): return None
+    @staticmethod
+    def _pgn(game): return game.accept(chess.pgn.StringExporter(headers=True,variations=True,comments=True))
+    @staticmethod
+    def _fingerprint(game,pgn):
+        headers="\n".join(f'[{k} "{str(v).replace(chr(34),chr(39))}"]' for k,v in sorted(game.headers.items()))
+        return hashlib.sha256((headers+"\n"+" ".join(pgn.split())).encode("utf-8","replace")).hexdigest()
+    def _read_stream(self,stream,label,import_id):
+        cur=self.db.cursor(); cur.execute("INSERT INTO sources(import_id,path) VALUES(?,?)",(import_id,label)); source_id=cur.lastrowid
+        counts={"read":0,"added":0,"duplicates":0,"invalid":0}; pending=0
+        while True:
+            game=chess.pgn.read_game(stream)
+            if game is None: break
+            counts["read"]+=1
+            if game.errors: counts["invalid"]+=1; continue
+            pgn=self._pgn(game); fp=self._fingerprint(game,pgn); h=game.headers
+            vals=(fp,pgn,h.get("White","?"),h.get("Black","?"),h.get("Result","*"),h.get("Event","?"),h.get("Site","?"),h.get("Date","????.??.??"),h.get("ECO",""),self._elo(h.get("WhiteElo")),self._elo(h.get("BlackElo")),game.end().board().ply())
+            cur.execute("INSERT OR IGNORE INTO games(fingerprint,pgn,white,black,result,event,site,date,eco,white_elo,black_elo,ply_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",vals)
+            if cur.rowcount: gid=cur.lastrowid; counts["added"]+=1
+            else: gid=cur.execute("SELECT id FROM games WHERE fingerprint=?",(fp,)).fetchone()["id"]; counts["duplicates"]+=1
+            cur.execute("INSERT OR IGNORE INTO game_sources(game_id,source_id) VALUES(?,?)",(gid,source_id)); pending+=1
+            if pending>=300: self.db.commit(); pending=0
+            if counts["read"]%250==0: print(f"    {label}: {counts['read']} lidas | {counts['added']} novas | {counts['duplicates']} duplicadas",flush=True)
+        self.db.commit()
+        cur.execute("UPDATE sources SET games_read=?,games_added=?,duplicates=?,invalid_games=? WHERE id=?",(counts["read"],counts["added"],counts["duplicates"],counts["invalid"],source_id)); self.db.commit()
+        return counts
+    def import_path(self,path):
+        path=Path(path).expanduser().resolve()
+        if not path.exists(): raise FileNotFoundError(path)
+        if path.is_file() and path.suffix.lower() not in (".pgn",".zip"): raise ValueError("Selecione um arquivo PGN ou ZIP.")
+        files=sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower()==".pgn") if path.is_dir() else ([path] if path.suffix.lower()==".pgn" else [])
+        iid=self.db.execute("INSERT INTO imports(source_path) VALUES(?)",(str(path),)).lastrowid; self.db.commit()
+        total={"files":0,"read":0,"added":0,"duplicates":0,"invalid":0,"errors":0}; details=[]
+        def consume(label,stream):
+            c=self._read_stream(stream,label,iid)
+            for k,v in c.items(): total[k]+=v
+            total["files"]+=1
+        try:
+            if path.is_dir() or path.suffix.lower()==".pgn":
+                for i,f in enumerate(files,1):
+                    print(f"[ARQUIVO {i}/{len(files)}] {f}",flush=True)
+                    try:
+                        with f.open("r",encoding="utf-8-sig",errors="replace") as stream: consume(str(f),stream)
+                    except Exception as e: total["errors"]+=1; details.append(f"{f}: {e}")
+            else:
+                with zipfile.ZipFile(path) as zf:
+                    members=[m for m in zf.infolist() if not m.is_dir() and Path(m.filename).suffix.lower()==".pgn"]
+                    for i,m in enumerate(members,1):
+                        if m.file_size>512*1024*1024: total["errors"]+=1; details.append(f"{m.filename}: membro acima de 512 MB"); continue
+                        print(f"[ZIP {i}/{len(members)}] {m.filename}",flush=True)
+                        try:
+                            with zf.open(m) as raw,io.TextIOWrapper(raw,encoding="utf-8-sig",errors="replace") as stream: consume(f"{path}!{m.filename}",stream)
+                        except Exception as e: total["errors"]+=1; details.append(f"{m.filename}: {e}")
+            status="completed" if not total["errors"] else "completed_with_errors"
+        except Exception as e: status="failed"; details.append(str(e))
+        self.db.execute("UPDATE imports SET finished_at=CURRENT_TIMESTAMP,files_seen=?,games_read=?,games_added=?,duplicates=?,invalid_games=?,errors=?,status=?,details=? WHERE id=?",(total["files"],total["read"],total["added"],total["duplicates"],total["invalid"],total["errors"],status,json.dumps(details,ensure_ascii=False),iid)); self.db.commit()
+        total.update(import_id=iid,status=status,error_details=details); return total
+    def stats(self):
+        def q(sql): return self.db.execute(sql).fetchone()[0]
+        return {"games":q("SELECT count(*) FROM games"),"sources":q("SELECT count(*) FROM sources"),"imports":q("SELECT count(*) FROM imports"),"players":q("SELECT count(DISTINCT white)+count(DISTINCT black) FROM games")}
+    def search(self,filters=None,limit=200,offset=0):
+        f=filters or {}; where=[]; args=[]
+        for key,col in (("white","white"),("black","black"),("event","event"),("eco","eco"),("result","result")):
+            if f.get(key): where.append(col+" LIKE ?"); args.append("%"+str(f[key])+"%")
+        if f.get("player"): where.append("(white LIKE ? OR black LIKE ?)"); args.extend(["%"+f["player"]+"%"]*2)
+        for key,col,op in (("date_from","date",">="),("date_to","date","<="),("min_elo","white_elo",">="),("max_elo","white_elo","<=")):
+            if f.get(key) not in (None,""): where.append(col+op+"?"); args.append(f[key])
+        clause=(" WHERE "+" AND ".join(where)) if where else ""
+        total=self.db.execute("SELECT count(*) FROM games"+clause,args).fetchone()[0]
+        rows=self.db.execute("SELECT id,white,black,result,event,date,eco,white_elo,black_elo,ply_count FROM games"+clause+" ORDER BY id DESC LIMIT ? OFFSET ?",args+[max(1,min(int(limit),1000)),max(0,int(offset))]).fetchall()
+        return {"total":total,"games":[dict(r) for r in rows]}
+    def export_selection(self,filters,name):
+        result=self.search(filters,limit=1000,offset=0); total=result["total"]
+        if total>1000: raise ValueError("A seleção excede 1.000 partidas nesta versão. Refine os filtros antes de exportar.")
+        ids=[r["id"] for r in result["games"]]
+        if not ids: raise ValueError("Nenhuma partida corresponde aos filtros.")
+        safe="".join(c for c in name if c.isalnum() or c in "-_ ").strip() or time.strftime("experimento_%Y%m%d_%H%M%S")
+        out=Path("training_runs")/safe; out.mkdir(parents=True,exist_ok=True); target=out/"selected_games.pgn"; digest=hashlib.sha256()
+        with target.open("w",encoding="utf-8",newline="\n") as dst:
+            for row in self.db.execute("SELECT fingerprint,pgn FROM games WHERE id IN ("+",".join("?" for _ in ids)+") ORDER BY id",ids):
+                dst.write(row["pgn"]+"\n\n"); digest.update(row["fingerprint"].encode())
+        fp=digest.hexdigest(); self.db.execute("INSERT INTO experiments(name,filter_json,game_count,pgn_path,fingerprint) VALUES(?,?,?,?,?)",(safe,json.dumps(filters,ensure_ascii=False),len(ids),str(target.resolve()),fp)); self.db.commit()
+        return {"count":len(ids),"path":str(target.resolve()),"fingerprint":fp}
