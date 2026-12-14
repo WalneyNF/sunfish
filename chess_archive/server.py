@@ -56,7 +56,6 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=="/api/sql":
                     sql=data.get("sql","")
                     result=run_safe_sql(db.db,sql,limit=data.get("limit",100))
-                    result["total"]=db.db.execute("SELECT count(*) FROM ("+sql+")").fetchone()[0]
                     self.send_data(result); return
                 if self.path=="/api/create-training":
                     result=create_experiment(db.db,data.get("name","experimento"),data.get("spec",{}),data.get("sql"),seed=int(data.get("seed",42)))
