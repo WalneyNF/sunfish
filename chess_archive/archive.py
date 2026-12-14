@@ -53,12 +53,20 @@ class ChessArchive:
             if cur.rowcount: gid=cur.lastrowid; counts["added"]+=1
             else: gid=cur.execute("SELECT id FROM games WHERE fingerprint=?",(fp,)).fetchone()["id"]; counts["duplicates"]+=1
             cur.execute("INSERT OR IGNORE INTO game_sources(game_id,source_id) VALUES(?,?)",(gid,source_id)); pending+=1
-            if pending>=300: self.db.commit(); pending=0
+            if pending>=300:
+                cur.close()
+                self.db.commit()
+                cur=self.db.cursor()
+                pending=0
             if counts["read"]%250==0:
                 print("    "+label+": "+str(counts["read"])+" lidas | "+str(counts["added"])+" novas | "+str(counts["duplicates"])+" duplicadas",flush=True)
                 if progress is not None: progress({"phase":"reading","file":label,"file_games":counts["read"],"games_read":counts["read"],"games_added":counts["added"],"duplicates":counts["duplicates"]})
+        cur.close()
         self.db.commit()
-        cur.execute("UPDATE sources SET games_read=?,games_added=?,duplicates=?,invalid_games=? WHERE id=?",(counts["read"],counts["added"],counts["duplicates"],counts["invalid"],source_id)); self.db.commit()
+        cur=self.db.cursor()
+        cur.execute("UPDATE sources SET games_read=?,games_added=?,duplicates=?,invalid_games=? WHERE id=?",(counts["read"],counts["added"],counts["duplicates"],counts["invalid"],source_id))
+        cur.close()
+        self.db.commit()
         return counts
     def import_path(self,path,progress=None):
         """Importa PGNs soltos e PGNs dentro de ZIPs, inclusive ZIPs de uma pasta."""
@@ -154,11 +162,13 @@ class ChessArchive:
             status="failed"
             details.append(str(exc))
 
-        self.db.execute(
+        final_cursor = self.db.cursor()
+        final_cursor.execute(
             "UPDATE imports SET finished_at=CURRENT_TIMESTAMP,files_seen=?,games_read=?,games_added=?,duplicates=?,invalid_games=?,errors=?,status=?,details=? WHERE id=?",
             (total["files"],total["read"],total["added"],total["duplicates"],
              total["invalid"],total["errors"],status,json.dumps(details,ensure_ascii=False),iid)
         )
+        final_cursor.close()
         self.db.commit()
         total.update(import_id=iid,status=status,error_details=details)
         report({"phase":"completed","result":total})
