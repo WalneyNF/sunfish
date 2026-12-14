@@ -1,8 +1,17 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo Iniciando Sunfish Neural Studio...
-echo Abra no navegador: http://127.0.0.1:8765
-start "" http://127.0.0.1:8765
-python -m http.server 8765 --bind 127.0.0.1 --directory "%~dp0neural_studio"
+echo ==========================================
+echo   SUNFISH NNUE - TRAINING STUDIO
+echo ==========================================
+echo.
+echo Iniciando servidor local...
+echo Endereco: http://127.0.0.1:8765/training.html
+start "" http://127.0.0.1:8765/training.html
+python training_studio_server.py
+if errorlevel 1 (
+  echo.
+  echo Falha ao iniciar. Verifique se Python esta instalado.
+  pause
+)
 endlocal
