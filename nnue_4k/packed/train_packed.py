@@ -289,9 +289,16 @@ def parse(path, limit, workers=0):
 
 
 t0 = time.time()
+loaded = None
 if args.cache and os.path.exists(args.cache):
-    with open(args.cache, "rb") as f:
-        loaded = pickle.load(f)
+    try:
+        with open(args.cache, "rb") as f:
+            loaded = pickle.load(f)
+    except Exception as exc:
+        print("cache inválido/incompleto; será reconstruído: %s" % exc, flush=True)
+        loaded = None
+
+if loaded is not None:
     if len(loaded) == 6:             # scheme-tagged cache
         FEATS, OFFS, PSTC, Y, KB, scheme = loaded
         if args.kb > 1 and scheme != args.kb:
@@ -306,15 +313,23 @@ if args.cache and os.path.exists(args.cache):
         (FEATS, OFFS, PSTC, Y), KB = loaded, array("b", bytes(len(loaded[3])))
     else:
         raise ValueError("%s is a pre-king-bucket cache; re-parse the dump "
-                         "(use a fresh --cache file) to train with --kb > 1" % args.cache)
+                         "(use a fresh --cache file to train with --kb > 1)" % args.cache)
     print("loaded %d cached positions in %.0fs" % (len(Y), time.time() - t0), flush=True)
 else:
     print("parsing data...", flush=True)
     FEATS, OFFS, PSTC, Y, KB = parse(args.data, args.limit, args.workers)
     print("%d positions in %.0fs" % (len(Y), time.time() - t0), flush=True)
     if args.cache:
-        with open(args.cache, "wb") as f:
-            pickle.dump((FEATS, OFFS, PSTC, Y, KB, args.kb), f, protocol=4)
+        cache_tmp = args.cache + ".tmp"
+        try:
+            with open(cache_tmp, "wb") as f:
+                pickle.dump((FEATS, OFFS, PSTC, Y, KB, args.kb), f, protocol=4)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(cache_tmp, args.cache)
+        finally:
+            if os.path.exists(cache_tmp):
+                os.unlink(cache_tmp)
 
 feats = torch.tensor(FEATS, dtype=torch.long)
 offs = torch.tensor(OFFS, dtype=torch.long)
