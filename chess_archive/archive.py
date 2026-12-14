@@ -39,7 +39,7 @@ class ChessArchive:
     def _fingerprint(game,pgn):
         headers="\n".join(f'[{k} "{str(v).replace(chr(34),chr(39))}"]' for k,v in sorted(game.headers.items()))
         return hashlib.sha256((headers+"\n"+" ".join(pgn.split())).encode("utf-8","replace")).hexdigest()
-    def _read_stream(self,stream,label,import_id):
+    def _read_stream(self,stream,label,import_id,progress=None):
         cur=self.db.cursor(); cur.execute("INSERT INTO sources(import_id,path) VALUES(?,?)",(import_id,label)); source_id=cur.lastrowid
         counts={"read":0,"added":0,"duplicates":0,"invalid":0}; pending=0
         while True:
@@ -54,7 +54,9 @@ class ChessArchive:
             else: gid=cur.execute("SELECT id FROM games WHERE fingerprint=?",(fp,)).fetchone()["id"]; counts["duplicates"]+=1
             cur.execute("INSERT OR IGNORE INTO game_sources(game_id,source_id) VALUES(?,?)",(gid,source_id)); pending+=1
             if pending>=300: self.db.commit(); pending=0
-            if counts["read"]%250==0: print(f"    {label}: {counts['read']} lidas | {counts['added']} novas | {counts['duplicates']} duplicadas",flush=True)
+            if counts["read"]%250==0:
+                print("    "+label+": "+str(counts["read"])+" lidas | "+str(counts["added"])+" novas | "+str(counts["duplicates"])+" duplicadas",flush=True)
+                if progress is not None: progress({"phase":"reading","file":label,"file_games":counts["read"],"games_read":counts["read"],"games_added":counts["added"],"duplicates":counts["duplicates"]})
         self.db.commit()
         cur.execute("UPDATE sources SET games_read=?,games_added=?,duplicates=?,invalid_games=? WHERE id=?",(counts["read"],counts["added"],counts["duplicates"],counts["invalid"],source_id)); self.db.commit()
         return counts
@@ -66,7 +68,7 @@ class ChessArchive:
         iid=self.db.execute("INSERT INTO imports(source_path) VALUES(?)",(str(path),)).lastrowid; self.db.commit()
         total={"files":0,"read":0,"added":0,"duplicates":0,"invalid":0,"errors":0}; details=[]
         def consume(label,stream):
-            c=self._read_stream(stream,label,iid)
+            c=self._read_stream(stream,label,iid,progress)
             for k,v in c.items(): total[k]+=v
             total["files"]+=1
             if progress is not None:
