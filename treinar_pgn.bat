@@ -29,7 +29,9 @@ echo [1/3] Preparando ambiente...
 python -c "import chess,torch" >nul 2>&1
 if errorlevel 1 (
   echo Instalando dependencias Python...
-  python -m pip install chess==1.9.4 torch
+  python -m pip install chess==1.9.4
+  if errorlevel 1 goto :error
+  python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
   if errorlevel 1 goto :error
 )
 where zstd >nul 2>&1
