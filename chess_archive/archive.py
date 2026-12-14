@@ -210,9 +210,9 @@ class ChessArchive:
         target=out/"selected_games.pgn"
         digest=hashlib.sha256()
         export_cursor=self.db.execute("SELECT fingerprint,pgn FROM games"+clause+" ORDER BY id",args)
-        with target.open("w",encoding="utf-8",newline="\\n") as dst:
+        with target.open("w",encoding="utf-8",newline="\n") as dst:
             for row in export_cursor:
-                dst.write(row["pgn"]+"\\n\\n")
+                dst.write(row["pgn"]+"\n\n")
                 digest.update(row["fingerprint"].encode())
         export_cursor.close()
         fp=digest.hexdigest()
