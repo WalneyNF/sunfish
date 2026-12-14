@@ -1,6 +1,6 @@
 # Advanced UCI interface
 
-import os, re, time, importlib
+import os, re, time, importlib, sys
 from random import random
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -705,30 +705,30 @@ def run(sunfish_module, startpos):
                         if len(requested) >= 2 and requested[0] == requested[-1] and requested[0] in (chr(34), chr(39)):
                             requested = requested[1:-1]
                         requested = os.path.abspath(os.path.expandvars(os.path.expanduser(requested)))
-                        previous_env = os.environ.get("SF_NET")
                         old_positions = [(p.board, p.wc, p.bc, p.ep, p.kp, getattr(p, "pf", 0)) for p in hist]
+                        candidate_name = "_sunfish_evalfile_runtime"
+                        candidate = None
                         try:
                             if not os.path.isfile(requested):
                                 raise FileNotFoundError(requested)
                             os.environ["SF_NET"] = requested
-                            importlib.reload(sunfish)
-                            startpos = sunfish.from_board(sunfish.initial)
-                            hist = [sunfish.from_board(board, wc, bc, ep, kp, pf) for board, wc, bc, ep, kp, pf in old_positions]
-                            searcher = sunfish.Searcher()
+                            spec = importlib.util.spec_from_file_location(candidate_name, sunfish.__file__)
+                            if spec is None or spec.loader is None:
+                                raise RuntimeError("Não foi possível preparar o carregador da engine.")
+                            candidate = importlib.util.module_from_spec(spec)
+                            sys.modules[candidate_name] = candidate
+                            spec.loader.exec_module(candidate)
+                            new_startpos = candidate.from_board(candidate.initial)
+                            new_hist = [candidate.from_board(board, wc, bc, ep, kp, pf)
+                                        for board, wc, bc, ep, kp, pf in old_positions]
+                            new_searcher = candidate.Searcher()
+                            sunfish = candidate
+                            startpos, hist, searcher = new_startpos, new_hist, new_searcher
                             lag = prev = None
                             print("info string EvalFile loaded", sunfish.NET_PATH)
                         except (Exception, SystemExit) as exc:
-                            if previous_env is None:
-                                os.environ.pop("SF_NET", None)
-                            else:
-                                os.environ["SF_NET"] = previous_env
-                            try:
-                                importlib.reload(sunfish)
-                                startpos = sunfish.from_board(sunfish.initial)
-                                hist = [sunfish.from_board(board, wc, bc, ep, kp, pf) for board, wc, bc, ep, kp, pf in old_positions]
-                                searcher = sunfish.Searcher()
-                            except (Exception, SystemExit) as restore_error:
-                                raise RuntimeError("Falha ao restaurar a rede anterior: %s" % restore_error) from exc
+                            if candidate is not None:
+                                sys.modules.pop(candidate_name, None)
                             print("info string EvalFile error", str(exc))
                     else:
                         _, uci_key, _, uci_value = args[1:]
