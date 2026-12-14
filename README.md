@@ -216,3 +216,38 @@ O módulo `NNUE Weights Explorer` mostra contribuições das lanes compactadas p
 5. Escolha a peça e o índice da lane para ver o mapa de contribuição nas 64 casas.
 
 Por segurança, o exportador aceita somente `.sfnn`; não carrega arquivos `.pickle`, que podem executar código ao serem desserializados. Para redes com buckets, `--bucket-pair` pode ser usado diretamente no script para selecionar um par de buckets.
+
+## Treinar a NNUE com suas próprias partidas PGN
+
+O fluxo Treinar PGN prepara posições de partidas escolhidas pelo usuário, avalia cada posição com Stockfish e treina uma nova rede NNUE. A rede original distribuída no projeto não é sobrescrita.
+
+### Requisitos
+- Python 3.10 ou superior.
+- PyTorch para CPU: python -m pip install torch.
+- Biblioteca de xadrez: python -m pip install chess==1.9.4.
+- Executável zstd.exe no PATH.
+- Executável Stockfish para Windows.
+
+### Como executar
+1. Extraia o ZIP atualizado do repositório.
+2. Execute treinar_pgn.bat.
+3. Informe um arquivo PGN ou uma pasta com PGNs.
+4. Informe o caminho completo do stockfish.exe.
+5. Escolha profundidade, limite de posições, épocas, threads e nome do experimento.
+6. Acompanhe a extração e avaliação das posições no console.
+7. Durante o treinamento, acompanhe loss de treino, validação, MAE em centipawns e saturação por época.
+8. A rede compactada estará em training_runs\NOME\network.sfnn.
+
+Cada experimento mantém seus próprios dados, cache, log, pesos intermediários e rede final. Não substitua nnue_4k\packed\net128.sfnn antes de testar a nova rede em partidas.
+
+### Acompanhar o treinamento
+Execute abrir_training_monitor.bat e carregue training_runs\NOME\telemetry\metrics.json. O monitor mostra curvas de loss, MAE, tabela por época e histograma/amostra dos pesos da matriz E exportados pelo treinamento.
+
+### Como funciona o aprendizado com PGN
+- O PGN fornece as posições das partidas selecionadas.
+- O Stockfish calcula uma avaliação de referência para cada posição.
+- O treinador ajusta os pesos da NNUE para aproximar essas avaliações, usando a loss de validação para selecionar a melhor época.
+- Isso é aprendizado supervisionado por avaliação. Não é, por si só, imitação dos lances do jogador nem aprendizado por reforço.
+- O treinador atual começa uma nova rede com inicialização aleatória; este fluxo não faz fine-tuning de uma rede .sfnn existente.
+
+Configuração inicial recomendada para CPU: profundidade 8–10, até 20.000 posições, 3–5 épocas, batch 256 e 2 threads. Primeiro valide o processo com uma coleção pequena. A avaliação Stockfish de cada posição pode levar bastante tempo; profundidade e quantidade de posições aumentam diretamente o custo.
