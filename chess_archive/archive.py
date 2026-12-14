@@ -103,7 +103,7 @@ class ChessArchive:
             if f.get(key) not in (None,""): where.append(col+op+"?"); args.append(f[key])
         clause=(" WHERE "+" AND ".join(where)) if where else ""
         total=self.db.execute("SELECT count(*) FROM games"+clause,args).fetchone()[0]
-        rows=self.db.execute("SELECT id,white,black,result,event,date,eco,white_elo,black_elo,ply_count FROM games"+clause+" ORDER BY id DESC LIMIT ? OFFSET ?",args+[max(1,min(int(limit),1000)),max(0,int(offset))]).fetchall()
+        rows=self.db.execute("SELECT id,white,black,result,event,date,eco,white_elo,black_elo,ply_count FROM games"+clause+" ORDER BY id DESC LIMIT ? OFFSET ?",args+[max(1,min(int(limit),1000000)),max(0,int(offset))]).fetchall()
         return {"total":total,"games":[dict(r) for r in rows]}
     def export_selection(self,filters,name):
         result=self.search(filters,limit=1000000,offset=0); total=result["total"]
