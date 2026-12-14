@@ -699,6 +699,7 @@ def run(sunfish_module, startpos):
                     print("uciok")
 
                 elif args[0] == "setoption":
+                    print("info string received setoption", repr(line))
                     match = re.match(r"^setoption\s+name\s+EvalFile\s+value\s+(.+)$", line, re.I)
                     if match and hasattr(sunfish, "NET_PATH") and hasattr(sunfish, "from_board"):
                         requested = match.group(1).strip()
