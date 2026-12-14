@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "neural_studio"
 LOCK = threading.RLock()
 JOB = {"id": None, "stage": "idle", "running": False, "returncode": None,
-       "command": [], "log": [], "started": None, "ended": None, "process": None}
+       "command": [], "log": [], "log_base": 0, "started": None, "ended": None, "process": None}
 
 def add_log(line):
     with LOCK:
@@ -21,7 +21,7 @@ def add_log(line):
 def run_job(stage, command, cwd, cleanup=None):
     with LOCK:
         JOB.update(stage=stage, running=True, returncode=None, command=command,
-                   started=time.time(), ended=None, process=None, log=[])
+                   started=time.time(), ended=None, process=None, log=[], log_base=0)
     add_log("$ " + subprocess.list2cmdline(command))
     try:
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
