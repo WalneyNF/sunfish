@@ -17,6 +17,7 @@ FIELDS = {
     "date": ("Data", "g.date", "text"),
     "white_elo": ("Elo das brancas", "g.white_elo", "number"),
     "black_elo": ("Elo das pretas", "g.black_elo", "number"),
+    "time_control": ("TimeControl", "g.time_control", "text"),
     "ply_count": ("Meios-lances", "g.ply_count", "number"),
 }
 OPERATORS = {
@@ -37,6 +38,7 @@ PRESETS = [
     {"id":"short","name":"Partidas curtas (até 30 lances)","description":"No máximo 60 meios-lances.","logic":"AND","conditions":[{"field":"ply_count","op":"lte","value":60}]},
     {"id":"rated_gm","name":"Partidas com Elo 2500+","description":"Ambos os jogadores com Elo registrado de pelo menos 2500.","logic":"AND","conditions":[{"field":"white_elo","op":"gte","value":2500},{"field":"black_elo","op":"gte","value":2500}]},
     {"id":"modern","name":"Partidas modernas (2010+)","description":"Partidas com data conhecida a partir de 2010.","logic":"AND","conditions":[{"field":"date","op":"gte","value":"2010.01.01"},{"field":"date","op":"not_equals","value":"????.??.??"}]},
+    {"id":"maia_1100","name":"Faixa Maia 1100 · 1050–1150","description":"Ambos os jogadores com Elo registrado nessa faixa. É filtro do acervo, não rating da engine.","logic":"AND","conditions":[{"field":"white_elo","op":"gte","value":1050},{"field":"white_elo","op":"lte","value":1150},{"field":"black_elo","op":"gte","value":1050},{"field":"black_elo","op":"lte","value":1150}]},
     {"id":"white_wins","name":"Vitórias das brancas","description":"Partidas com resultado 1-0.","logic":"AND","conditions":[{"field":"result","op":"equals","value":"1-0"}]},
     {"id":"black_wins","name":"Vitórias das pretas","description":"Partidas com resultado 0-1.","logic":"AND","conditions":[{"field":"result","op":"equals","value":"0-1"}]},
     {"id":"eco_a","name":"ECO A · Aberturas de flanco","description":"Partidas classificadas no grupo ECO A.","logic":"AND","conditions":[{"field":"eco","op":"starts","value":"A"}]},
