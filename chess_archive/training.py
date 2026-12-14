@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import time
+from pathlib import Path
+
+FIELDS = {
+    "white": ("Brancas", "g.white", "text"),
+    "black": ("Pretas", "g.black", "text"),
+    "event": ("Evento", "g.event", "text"),
+    "site": ("Local", "g.site", "text"),
+    "eco": ("ECO", "g.eco", "text"),
+    "result": ("Resultado", "g.result", "text"),
+    "date": ("Data", "g.date", "text"),
+    "white_elo": ("Elo das brancas", "g.white_elo", "number"),
+    "black_elo": ("Elo das pretas", "g.black_elo", "number"),
+    "ply_count": ("Meios-lances", "g.ply_count", "number"),
+}
+OPERATORS = {
+    "contains": ("LIKE", lambda v: f"%{v}%"),
+    "equals": ("=", lambda v: v),
+    "not_equals": ("!=", lambda v: v),
+    "starts": ("LIKE", lambda v: f"{v}%"),
+    "gte": (">=", lambda v: v),
+    "lte": ("<=", lambda v: v),
+    "gt": (">", lambda v: v),
+    "lt": ("<", lambda v: v),
+}
+PRESETS = [
+    {"id":"all","name":"Todas as partidas","description":"Acervo completo, sem filtros.","logic":"AND","conditions":[]},
+    {"id":"decisive","name":"Partidas decisivas","description":"Somente vitórias das brancas ou pretas.","logic":"OR","conditions":[{"field":"result","op":"equals","value":"1-0"},{"field":"result","op":"equals","value":"0-1"}]},
+    {"id":"draws","name":"Empates","description":"Partidas terminadas em empate.","logic":"AND","conditions":[{"field":"result","op":"equals","value":"1/2-1/2"}]},
+    {"id":"long","name":"Partidas longas (60+ lances)","description":"Pelo menos 120 meios-lances.","logic":"AND","conditions":[{"field":"ply_count","op":"gte","value":120}]},
+    {"id":"short","name":"Partidas curtas (até 30 lances)","description":"No máximo 60 meios-lances.","logic":"AND","conditions":[{"field":"ply_count","op":"lte","value":60}]},
+    {"id":"rated_gm","name":"Partidas com Elo 2500+","description":"Ambos os jogadores com Elo registrado de pelo menos 2500.","logic":"AND","conditions":[{"field":"white_elo","op":"gte","value":2500},{"field":"black_elo","op":"gte","value":2500}]},
+    {"id":"modern","name":"Partidas modernas (2010+)","description":"Partidas com data a partir de 2010.","logic":"AND","conditions":[{"field":"date","op":"gte","value":"2010.01.01"}]},
+    {"id":"openings","name":"Aberturas (ECO A–E)","description":"Partidas classificadas nos grupos ECO A, B, C, D ou E.","logic":"OR","conditions":[{"field":"eco","op":"starts","value":"A"},{"field":"eco","op":"starts","value":"B"},{"field":"eco","op":"starts","value":"C"},{"field":"eco","op":"starts","value":"D"},{"field":"eco","op":"starts","value":"E"}]},
+]
+
+def build_query(spec):
+    spec = spec or {}
+    logic = str(spec.get("logic", "AND")).upper()
+    if logic not in ("AND", "OR"):
+        raise ValueError("A lógica deve ser AND ou OR.")
+    conditions = spec.get("conditions", [])
+    if not isinstance(conditions, list) or len(conditions) > 30:
+        raise ValueError("Informe até 30 condições.")
+    parts, params = [], []
+    for item in conditions:
+        if not isinstance(item, dict):
+            raise ValueError("Condição inválida.")
+        field, op, value = item.get("field"), item.get("op"), item.get("value")
+        if field not in FIELDS or op not in OPERATORS or value in (None, ""):
+            raise ValueError("Campo, operador ou valor inválido.")
+        _, column, kind = FIELDS[field]
+        if kind == "number":
+            try: value = int(value)
+            except (TypeError, ValueError): raise ValueError(f"O campo {field} exige um número.")
+        sql_op, transform = OPERATORS[op]
+        if op in ("contains", "starts") and kind != "text":
+            raise ValueError("LIKE só pode ser usado em campos de texto.")
+        parts.append(f"{column} {sql_op} ?")
+        params.append(transform(value))
+    clause = (" WHERE " + f" {logic} ".join(parts)) if parts else ""
+    return "SELECT g.id, g.white, g.black, g.result, g.event, g.date, g.eco, g.white_elo, g.black_elo, g.ply_count FROM games g" + clause + " ORDER BY g.date DESC, g.id", params
+
+def run_safe_sql(db, sql, limit=1000):
+    sql = str(sql or "").strip()
+    if not re.match(r"^(SELECT|WITH)\\b", sql, re.I) or ";" in sql:
+        raise ValueError("Somente uma consulta SELECT (ou WITH ... SELECT) é permitida; comandos múltiplos são bloqueados.")
+    if len(sql) > 12000:
+        raise ValueError("SQL excede 12.000 caracteres.")
+    allowed = {"games"}
+    def authorizer(action, arg1, arg2, dbname, source):
+        if action == sqlite3.SQLITE_SELECT: return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_READ and arg1 in allowed: return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_FUNCTION and (arg2 or arg1 or "").lower() in {"count","min","max","avg","sum","lower","upper","length","coalesce","substr","trim","round"}: return sqlite3.SQLITE_OK
+        return sqlite3.SQLITE_DENY
+    db.set_authorizer(authorizer)
+    try:
+        cur = db.execute(sql)
+        names = [d[0] for d in (cur.description or [])]
+        if "id" not in names:
+            raise ValueError("A consulta precisa retornar a coluna id para identificar as partidas.")
+        rows = cur.fetchmany(max(1, min(int(limit), 1000)))
+        count = db.execute("SELECT changes()").fetchone()[0]
+        return {"columns": names, "games": [dict(zip(names, row)) for row in rows], "truncated": len(rows) == max(1, min(int(limit), 1000))}
+    finally:
+        db.set_authorizer(None)
+
+def create_experiment(db, name, spec, sql=None, params=None, seed=42):
+    safe = "".join(c for c in str(name or "") if c.isalnum() or c in "-_ ").strip() or time.strftime("treinamento_%Y%m%d_%H%M%S")
+    if sql:
+        result = run_safe_sql(db, sql, limit=1000000)
+        ids = []
+        for row in result["games"]:
+            try: ids.append(int(row["id"]))
+            except (TypeError, ValueError, KeyError): continue
+        if result["truncated"]: raise ValueError("A consulta excedeu o limite de um milhão de partidas.")
+    else:
+        query, bound = build_query(spec)
+        ids = [r[0] for r in db.execute(query, bound).fetchall()]
+    if not ids: raise ValueError("Nenhuma partida corresponde à consulta.")
+    if len(ids) > 1000000: raise ValueError("O experimento excede um milhão de partidas.")
+    placeholders = ",".join("?" for _ in ids)
+    rows = db.execute(f"SELECT id, fingerprint, pgn FROM games WHERE id IN ({placeholders})", ids).fetchall()
+    rows = sorted(rows, key=lambda r: hashlib.sha256((str(seed) + r["fingerprint"]).encode()).hexdigest())
+    total = len(rows)
+    train_end = int(total * 0.8)
+    valid_end = train_end + int(total * 0.1)
+    splits = {"train": rows[:train_end], "validation": rows[train_end:valid_end], "test": rows[valid_end:]}
+    out = Path("training_runs") / safe
+    out.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    for split, split_rows in splits.items():
+        target = out / f"{split}.pgn"
+        with target.open("w", encoding="utf-8", newline="\\n") as dst:
+            for row in split_rows:
+                dst.write(row["pgn"] + "\\n\\n")
+                digest.update(row["fingerprint"].encode())
+    fingerprint = digest.hexdigest()
+    query_text, query_params = (sql, params or []) if sql else build_query(spec)
+    manifest = {
+        "name": safe, "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "database": str(Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve()),
+        "source": "custom_sql" if sql else "visual_query_builder",
+        "query": query_text, "parameters": query_params, "seed": seed,
+        "total_games": total, "splits": {k: len(v) for k,v in splits.items()},
+        "fingerprint": fingerprint,
+        "files": {k: str((out / f"{k}.pgn").resolve()) for k in splits},
+        "arena_note": "Use train.pgn para treino; validation.pgn para validação; test.pgn para avaliação final. O motor/pesos original não é alterado."
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "selection.sql").write_text(query_text + ("\\n-- parâmetros: " + json.dumps(query_params, ensure_ascii=False) if query_params else "") + "\\n", encoding="utf-8")
+    db.execute("INSERT INTO experiments(name,filter_json,game_count,pgn_path,fingerprint) VALUES(?,?,?,?,?)",
+               (safe, json.dumps({"spec":spec,"sql":sql,"seed":seed}, ensure_ascii=False), total, str((out/"train.pgn").resolve()), fingerprint))
+    db.commit()
+    return {"name":safe,"count":total,"splits":manifest["splits"],"directory":str(out.resolve()),"files":manifest["files"],"manifest":str((out/"manifest.json").resolve()),"fingerprint":fingerprint}
