@@ -42,6 +42,7 @@ def main():
         ap.error("Dependência ausente: python -m pip install zstandard (ou instale o Zstandard CLI).")
     total_games=total_positions=skipped=0; seen=set(); started=time.time()
     def under_limit(): return args.max_positions == 0 or total_positions < args.max_positions
+    limit_label = f"{args.max_positions:,}" if args.max_positions else "ilimitado"
     print(f"PGNs: {len(files)} arquivo(s) | Stockfish depth {args.depth}",flush=True)
     with tempfile.NamedTemporaryFile("w",encoding="utf-8",suffix=".jsonl",delete=False) as tmp:
         raw=Path(tmp.name)
@@ -77,7 +78,7 @@ def main():
                                                     if args.skip_duplicates: seen.add(fen)
                                                     if total_positions%25==0:
                                                         elapsed=max(time.time()-started,.001)
-                                                        print(f"  Posições avaliadas: {total_positions:,}/{args.max_positions:,} | {total_positions/elapsed:.1f}/s | partidas: {total_games}",flush=True)
+                                                        print(f"  Posições avaliadas: {total_positions:,}/{limit_label} | {total_positions/elapsed:.1f}/s | partidas: {total_games}",flush=True)
                                             except (chess.engine.EngineError, chess.engine.EngineTerminatedError) as exc:
                                                 print(f"  Falha ao avaliar posição: {exc}",flush=True)
                                                 raise
