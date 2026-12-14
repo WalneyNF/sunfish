@@ -61,38 +61,105 @@ class ChessArchive:
         cur.execute("UPDATE sources SET games_read=?,games_added=?,duplicates=?,invalid_games=? WHERE id=?",(counts["read"],counts["added"],counts["duplicates"],counts["invalid"],source_id)); self.db.commit()
         return counts
     def import_path(self,path,progress=None):
+        """Importa PGNs soltos e PGNs dentro de ZIPs, inclusive ZIPs de uma pasta."""
         path=Path(path).expanduser().resolve()
         if not path.exists(): raise FileNotFoundError(path)
-        if path.is_file() and path.suffix.lower() not in (".pgn",".zip"): raise ValueError("Selecione um arquivo PGN ou ZIP.")
-        files=sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower()==".pgn") if path.is_dir() else ([path] if path.suffix.lower()==".pgn" else [])
-        iid=self.db.execute("INSERT INTO imports(source_path) VALUES(?)",(str(path),)).lastrowid; self.db.commit()
-        total={"files":0,"read":0,"added":0,"duplicates":0,"invalid":0,"errors":0}; details=[]
+        if path.is_file() and path.suffix.lower() not in (".pgn",".zip"):
+            raise ValueError("Selecione um arquivo PGN, ZIP ou uma pasta que contenha esses arquivos.")
+
+        # Uma pasta pode conter vários ZIPs e PGNs, inclusive em subpastas.
+        if path.is_dir():
+            inputs=sorted(
+                (p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in (".pgn",".zip")),
+                key=lambda p: str(p).lower()
+            )
+        else:
+            inputs=[path]
+
+        iid=self.db.execute("INSERT INTO imports(source_path) VALUES(?)",(str(path),)).lastrowid
+        self.db.commit()
+        total={"files":0,"read":0,"added":0,"duplicates":0,"invalid":0,"errors":0}
+        details=[]
+
+        def report(info):
+            if progress is not None:
+                progress(info)
+
         def consume(label,stream):
             c=self._read_stream(stream,label,iid,progress)
-            for k,v in c.items(): total[k]+=v
+            for key,value in c.items(): total[key]+=value
             total["files"]+=1
-            if progress is not None:
-                progress({"phase":"file_completed","file":label,"files_completed":total["files"],"games_read":total["read"],"games_added":total["added"],"duplicates":total["duplicates"]})
-        try:
-            if path.is_dir() or path.suffix.lower()==".pgn":
-                for i,f in enumerate(files,1):
-                    print(f"[ARQUIVO {i}/{len(files)}] {f}",flush=True)
-                    try:
-                        with f.open("r",encoding="utf-8-sig",errors="replace") as stream: consume(str(f),stream)
-                    except Exception as e: total["errors"]+=1; details.append(f"{f}: {e}")
-            else:
-                with zipfile.ZipFile(path) as zf:
-                    members=[m for m in zf.infolist() if not m.is_dir() and Path(m.filename).suffix.lower()==".pgn"]
-                    for i,m in enumerate(members,1):
-                        if m.file_size>512*1024*1024: total["errors"]+=1; details.append(f"{m.filename}: membro acima de 512 MB"); continue
-                        print(f"[ZIP {i}/{len(members)}] {m.filename}",flush=True)
+            report({"phase":"file_completed","file":label,"files_completed":total["files"],
+                    "games_read":total["read"],"games_added":total["added"],
+                    "duplicates":total["duplicates"],"invalid":total["invalid"],
+                    "errors":total["errors"]})
+
+        def consume_zip(zip_path):
+            try:
+                with zipfile.ZipFile(zip_path) as zf:
+                    members=[m for m in zf.infolist()
+                             if not m.is_dir() and Path(m.filename).suffix.lower()==".pgn"]
+                    report({"phase":"zip_opened","zip":str(zip_path),"pgn_files":len(members),
+                            "games_read":total["read"],"games_added":total["added"]})
+                    for index,member in enumerate(members,1):
+                        label=str(zip_path)+"!"+member.filename
+                        if member.file_size>512*1024*1024:
+                            total["errors"]+=1
+                            details.append(label+": membro acima de 512 MB")
+                            continue
+                        print(f"[ZIP {index}/{len(members)}] {label}",flush=True)
+                        report({"phase":"reading_zip_member","file":label,"member":index,
+                                "members":len(members),"games_read":total["read"],
+                                "games_added":total["added"]})
                         try:
-                            with zf.open(m) as raw,io.TextIOWrapper(raw,encoding="utf-8-sig",errors="replace") as stream: consume(f"{path}!{m.filename}",stream)
-                        except Exception as e: total["errors"]+=1; details.append(f"{m.filename}: {e}")
-            status="completed" if not total["errors"] else "completed_with_errors"
-        except Exception as e: status="failed"; details.append(str(e))
-        self.db.execute("UPDATE imports SET finished_at=CURRENT_TIMESTAMP,files_seen=?,games_read=?,games_added=?,duplicates=?,invalid_games=?,errors=?,status=?,details=? WHERE id=?",(total["files"],total["read"],total["added"],total["duplicates"],total["invalid"],total["errors"],status,json.dumps(details,ensure_ascii=False),iid)); self.db.commit()
-        total.update(import_id=iid,status=status,error_details=details); return total
+                            with zf.open(member) as raw:
+                                with io.TextIOWrapper(raw,encoding="utf-8-sig",errors="replace") as stream:
+                                    consume(label,stream)
+                        except Exception as exc:
+                            total["errors"]+=1
+                            details.append(label+": "+str(exc))
+            except zipfile.BadZipFile as exc:
+                total["errors"]+=1
+                details.append(str(zip_path)+": ZIP inválido: "+str(exc))
+            except Exception as exc:
+                total["errors"]+=1
+                details.append(str(zip_path)+": "+str(exc))
+
+        status="completed"
+        try:
+            if not inputs:
+                details.append("Nenhum arquivo .pgn ou .zip foi encontrado no caminho informado.")
+                status="completed_with_errors"
+            for index,item in enumerate(inputs,1):
+                report({"phase":"input_started","index":index,"inputs":len(inputs),
+                        "path":str(item),"games_read":total["read"],
+                        "games_added":total["added"],"duplicates":total["duplicates"]})
+                if item.suffix.lower()==".zip":
+                    print(f"[ZIP {index}/{len(inputs)}] {item}",flush=True)
+                    consume_zip(item)
+                else:
+                    print(f"[PGN {index}/{len(inputs)}] {item}",flush=True)
+                    try:
+                        with item.open("r",encoding="utf-8-sig",errors="replace") as stream:
+                            consume(str(item),stream)
+                    except Exception as exc:
+                        total["errors"]+=1
+                        details.append(str(item)+": "+str(exc))
+            if total["errors"] or total["invalid"] or not inputs:
+                status="completed_with_errors"
+        except Exception as exc:
+            status="failed"
+            details.append(str(exc))
+
+        self.db.execute(
+            "UPDATE imports SET finished_at=CURRENT_TIMESTAMP,files_seen=?,games_read=?,games_added=?,duplicates=?,invalid_games=?,errors=?,status=?,details=? WHERE id=?",
+            (total["files"],total["read"],total["added"],total["duplicates"],
+             total["invalid"],total["errors"],status,json.dumps(details,ensure_ascii=False),iid)
+        )
+        self.db.commit()
+        total.update(import_id=iid,status=status,error_details=details)
+        report({"phase":"completed","result":total})
+        return total
     def stats(self):
         def q(sql): return self.db.execute(sql).fetchone()[0]
         return {"games":q("SELECT count(*) FROM games"),"sources":q("SELECT count(*) FROM sources"),"imports":q("SELECT count(*) FROM imports"),"players":q("SELECT count(DISTINCT white)+count(DISTINCT black) FROM games")}
