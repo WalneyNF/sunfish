@@ -24,8 +24,12 @@ class ChessArchive:
     def __init__(self, db_path):
         self.db_path=Path(db_path).resolve(); self.db_path.parent.mkdir(parents=True,exist_ok=True)
         self.db=sqlite3.connect(self.db_path,timeout=30); self.db.row_factory=sqlite3.Row
-        self.db.execute("PRAGMA foreign_keys=ON"); self.db.execute("PRAGMA journal_mode=WAL"); self.db.execute("PRAGMA synchronous=NORMAL")
-        self.db.executescript(SCHEMA); self.db.commit()
+        for pragma in ("PRAGMA foreign_keys=ON", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL"):
+            pragma_cursor = self.db.execute(pragma)
+            pragma_cursor.close()
+        schema_cursor = self.db.executescript(SCHEMA)
+        schema_cursor.close()
+        self.db.commit()
     def close(self): self.db.close()
     def __enter__(self): return self
     def __exit__(self,*args): self.close()
