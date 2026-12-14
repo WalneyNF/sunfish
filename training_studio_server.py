@@ -77,7 +77,8 @@ def stage_pgn_folder(source, destination):
         archives = sorted(p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".zip")
     copied = 0
     for file_path in loose:
-        target = destination / "loose" / file_path.name
+        relative = Path(file_path.name) if source.is_file() else file_path.relative_to(source)
+        target = destination / "loose" / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file_path, target)
         copied += 1
