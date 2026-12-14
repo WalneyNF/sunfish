@@ -16,7 +16,8 @@ print = partial(print, flush=True)
 # check catches a MISSING feature; only a version catches a STALE one.
 #   1: go nodes / max_nodes support
 #   2: node_cap enforced inside the search (mid-iteration, not per depth)
-DRIVER_VERSION = 2
+#   3: live EvalFile reload with NNUE accumulator reconstruction
+DRIVER_VERSION = 3
 
 # Longest a "go ponder"/"go infinite" search may run without hearing
 # "stop"/"ponderhit". Those commands carry no time budget, so the only thing
@@ -632,7 +633,6 @@ def run(sunfish_module, startpos):
             try:
                 line = input().strip()
                 args = line.split()
-                print("info string command", repr(line))
                 if not args:
                     continue
 
@@ -700,7 +700,6 @@ def run(sunfish_module, startpos):
                     print("uciok")
 
                 elif args[0] == "setoption":
-                    print("info string received setoption", repr(line))
                     match = re.match(r"^setoption\s+name\s+EvalFile\s+value\s+(.+)$", line, re.I)
                     if match and hasattr(sunfish, "NET_PATH") and hasattr(sunfish, "from_board"):
                         requested = match.group(1).strip()
