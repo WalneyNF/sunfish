@@ -29,6 +29,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_data((ROOT/"training.html").read_bytes(),kind="text/html; charset=utf-8"); return
         if self.path=="/api/presets":
             self.send_data({"presets":PRESETS}); return
+        if self.path.startswith("/api/players"):
+            from urllib.parse import urlparse,parse_qs
+            query=parse_qs(urlparse(self.path).query).get("q",[""])[0]
+            with ChessArchive(DB) as db: self.send_data({"players":db.player_catalog(query)})
+            return
+        if self.path=="/api/personalities":
+            with ChessArchive(DB) as db:
+                rows=db.db.execute("SELECT * FROM personalities ORDER BY name COLLATE NOCASE").fetchall()
+                self.send_data({"personalities":[dict(r) for r in rows]})
+            return
         if self.path=="/api/stats":
             with ChessArchive(DB) as db: self.send_data(db.stats())
             return
@@ -45,6 +55,16 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=run_import,args=(tid,data["path"]),daemon=True).start()
                 self.send_data({"task_id":tid,"status":"started"}); return
             with ChessArchive(DB) as db:
+                if self.path=="/api/personalities/save":
+                    p=data; name=str(p.get("name","")).strip()
+                    if not name: raise ValueError("Informe o nome da personalidade.")
+                    db.db.execute("""INSERT INTO personalities(name,description,reference_elo_min,reference_elo_max,dataset_filter_json,network_path,book_path,engine_path,uci_options_json,search_limit,measured_elo)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET description=excluded.description,reference_elo_min=excluded.reference_elo_min,reference_elo_max=excluded.reference_elo_max,dataset_filter_json=excluded.dataset_filter_json,network_path=excluded.network_path,book_path=excluded.book_path,engine_path=excluded.engine_path,uci_options_json=excluded.uci_options_json,search_limit=excluded.search_limit,measured_elo=excluded.measured_elo,updated_at=CURRENT_TIMESTAMP""",
+                    (name,str(p.get("description","")),p.get("reference_elo_min"),p.get("reference_elo_max"),json.dumps(p.get("dataset_filter",{}),ensure_ascii=False),str(p.get("network_path","")),str(p.get("book_path","")),str(p.get("engine_path","")),json.dumps(p.get("uci_options",{}),ensure_ascii=False),str(p.get("search_limit","")),p.get("measured_elo")))
+                    db.db.commit(); self.send_data({"saved":True,"name":name}); return
+                if self.path=="/api/personalities/delete":
+                    db.db.execute("DELETE FROM personalities WHERE name=?",(str(data.get("name","")),)); db.db.commit()
+                    self.send_data({"deleted":True}); return
                 if self.path=="/api/search": self.send_data(db.search(data.get("filters"),data.get("limit",200),data.get("offset",0))); return
                 if self.path=="/api/export": self.send_data(db.export_selection(data.get("filters",{}),data.get("name","experimento"))); return
                 if self.path=="/api/advanced-search":
