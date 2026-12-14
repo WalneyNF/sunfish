@@ -33,7 +33,7 @@ def main():
     engine_path=Path(args.stockfish).expanduser().resolve()
     if not source.exists(): ap.error(f"PGN não encontrado: {source}")
     if not engine_path.is_file(): ap.error(f"Stockfish não encontrado: {engine_path}")
-    if args.depth<1 or args.every_plies<1 or args.max_positions<1: ap.error("depth, every-plies e max-positions devem ser positivos")
+    if args.depth<1 or args.every_plies<1 or args.max_positions<0: ap.error("depth e every-plies devem ser positivos; max-positions deve ser zero (ilimitado) ou positivo")
     files=[source] if source.is_file() else sorted([*source.rglob("*.pgn"),*source.rglob("*.PGN")])
     if not files: ap.error("Nenhum arquivo .pgn encontrado.")
     out=Path(args.out).resolve(); out.parent.mkdir(parents=True,exist_ok=True)
@@ -41,6 +41,7 @@ def main():
     if zstd is None and not zstd_exe:
         ap.error("Dependência ausente: python -m pip install zstandard (ou instale o Zstandard CLI).")
     total_games=total_positions=skipped=0; seen=set(); started=time.time()
+    def under_limit(): return args.max_positions == 0 or total_positions < args.max_positions
     print(f"PGNs: {len(files)} arquivo(s) | Stockfish depth {args.depth}",flush=True)
     with tempfile.NamedTemporaryFile("w",encoding="utf-8",suffix=".jsonl",delete=False) as tmp:
         raw=Path(tmp.name)
@@ -52,7 +53,7 @@ def main():
                     for file_index,path in enumerate(files,1):
                         print(f"[{file_index}/{len(files)}] Lendo {path}",flush=True)
                         with path.open("r",encoding="utf-8-sig",errors="replace") as src:
-                            while total_positions<args.max_positions:
+                            while under_limit():
                                 game=chess.pgn.read_game(src)
                                 if game is None: break
                                 total_games+=1
@@ -81,7 +82,7 @@ def main():
                                                 print(f"  Falha ao avaliar posição: {exc}",flush=True)
                                                 raise
                                     board.push(move)
-                                    if total_positions>=args.max_positions: break
+                                    if not under_limit(): break
                                 if total_positions>=args.max_positions: break
                         if total_positions>=args.max_positions: break
             if total_positions==0: raise SystemExit("Nenhuma posição válida foi avaliada. Verifique PGN, Stockfish e limites.")
