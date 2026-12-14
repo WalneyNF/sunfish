@@ -69,7 +69,7 @@ def build_query(spec):
 
 def run_safe_sql(db, sql, limit=1000):
     sql = str(sql or "").strip()
-    if not re.match(r"^(SELECT|WITH)\\b", sql, re.I) or ";" in sql:
+    if not re.match(r"^(SELECT|WITH)\b", sql, re.I) or ";" in sql:
         raise ValueError("Somente uma consulta SELECT (ou WITH ... SELECT) é permitida; comandos múltiplos são bloqueados.")
     if len(sql) > 12000:
         raise ValueError("SQL excede 12.000 caracteres.")
@@ -124,9 +124,9 @@ def create_experiment(db, name, spec, sql=None, params=None, seed=42):
     digest = hashlib.sha256()
     for split, split_rows in splits.items():
         target = out / f"{split}.pgn"
-        with target.open("w", encoding="utf-8", newline="\\n") as dst:
+        with target.open("w", encoding="utf-8", newline="\n") as dst:
             for row in split_rows:
-                dst.write(row["pgn"] + "\\n\\n")
+                dst.write(row["pgn"] + "\n\n")
                 digest.update(row["fingerprint"].encode())
     fingerprint = digest.hexdigest()
     query_text, query_params = (sql, params or []) if sql else build_query(spec)
@@ -141,7 +141,7 @@ def create_experiment(db, name, spec, sql=None, params=None, seed=42):
         "arena_note": "Use train.pgn para treino; validation.pgn para validação; test.pgn para avaliação final. O motor/pesos original não é alterado."
     }
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    (out / "selection.sql").write_text(query_text + ("\\n-- parâmetros: " + json.dumps(query_params, ensure_ascii=False) if query_params else "") + "\\n", encoding="utf-8")
+    (out / "selection.sql").write_text(query_text + ("\n-- parâmetros: " + json.dumps(query_params, ensure_ascii=False) if query_params else "") + "\n", encoding="utf-8")
     db.execute("INSERT INTO experiments(name,filter_json,game_count,pgn_path,fingerprint) VALUES(?,?,?,?,?)",
                (safe, json.dumps({"spec":spec,"sql":sql,"seed":seed}, ensure_ascii=False), total, str((out/"train.pgn").resolve()), fingerprint))
     db.commit()
