@@ -76,7 +76,10 @@ class ChessArchive:
         else:
             inputs=[path]
 
-        iid=self.db.execute("INSERT INTO imports(source_path) VALUES(?)",(str(path),)).lastrowid
+        import_cursor = self.db.cursor()
+        import_cursor.execute("INSERT INTO imports(source_path) VALUES(?)", (str(path),))
+        iid = import_cursor.lastrowid
+        import_cursor.close()
         self.db.commit()
         total={"files":0,"read":0,"added":0,"duplicates":0,"invalid":0,"errors":0}
         details=[]
