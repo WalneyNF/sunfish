@@ -236,7 +236,7 @@ O fluxo Treinar PGN prepara posições de partidas escolhidas pelo usuário, ava
 5. Escolha profundidade, limite de posições, épocas, threads e nome do experimento.
 6. Acompanhe a extração e avaliação das posições no console.
 7. Durante o treinamento, acompanhe loss de treino, validação, MAE em centipawns e saturação por época.
-8. A rede compactada estará em training_runs\NOME\network.sfnn.
+8. A rede compactada estará em training_runs\NOME\network.sfnn. Para testar sem substituir a rede original, execute arena_test_network.bat e informe esse caminho.
 
 Cada experimento mantém seus próprios dados, cache, log, pesos intermediários e rede final. Não substitua nnue_4k\packed\net128.sfnn antes de testar a nova rede em partidas.
 
