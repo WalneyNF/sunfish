@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entendendo a NNUE | Sunfish</title><style>
+:root{color-scheme:dark;--bg:#101018;--panel:#1b1b29;--line:#36364b;--purple:#a18aff;--muted:#aaa9bd;--green:#83d6a5}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:15px/1.7 Segoe UI,Arial}header{padding:25px 20px;background:#171722;border-bottom:1px solid var(--line)}main{max-width:1000px;margin:auto;padding:24px 20px}h1{margin:0;font-size:30px}h2{margin-top:30px;font-size:22px}h3{color:#cbbdff;margin-top:22px}p,li{color:#d5d3e1}a{color:#c4b5fd}.nav{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:16px;margin:16px 0}.note{border-left:4px solid var(--purple);background:#242037;padding:13px 16px;border-radius:6px}.warn{border-left:4px solid #d9a441;background:#302819;padding:13px 16px;border-radius:6px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090910;border:1px solid var(--line);border-radius:7px;padding:14px;color:#d9d5ff;font:13px/1.6 Consolas,monospace}code{color:#d9d5ff;background:#29253a;padding:2px 5px;border-radius:4px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:9px;text-align:left}th{color:#cbbdff}.muted{color:var(--muted)}.foot{border-top:1px solid var(--line);margin-top:35px;padding-top:15px;color:var(--muted)}
+</style></head><body><header><h1>04 · Como funciona a rede neural NNUE</h1><nav class="nav"><a href="index.html">← Índice</a><a href="03-arena-35.html">← Arena</a><a href="05-diagnostico.html">Próximo: diagnóstico →</a></nav></header><main>
+<p>Este guia apresenta os conceitos necessários para interpretar o treinamento e entender como a rede participa da avaliação de uma posição de xadrez.</p>
+<div class="note"><b>Resumo da implementação deste fork:</b> a avaliação final combina a avaliação posicional clássica do Sunfish com um resíduo produzido por uma rede neural compactada. A rede não substitui toda a busca do motor; ela participa da função de avaliação usada durante a busca.</div>
+<h2>1. O que significa NNUE?</h2><p>NNUE é uma arquitetura de rede neural otimizada para avaliação incremental em motores de xadrez. A ideia é atualizar rapidamente os acumuladores quando poucas peças mudam de casa, em vez de recalcular todas as entradas do zero a cada nó.</p><h2>2. Entradas: 768 características</h2><p>A representação deste modelo usa 12 tipos de peça (seis tipos para cada cor) em 64 casas: <code>12 × 64 = 768</code> características possíveis. Uma posição ativa um subconjunto dessas características. O acumulador soma os pesos associados às peças e casas presentes, mais um bias.</p><h2>3. Arquitetura simplificada</h2><pre>Posição do tabuleiro
+        │
+        ▼
+12 tipos de peça × 64 casas = 768 features
+        │
+        ▼
+Acumuladores por perspectiva + bias
+        │
+        ▼
+Ativação limitada (clipped ReLU / variantes)
+        │
+        ▼
+Camada de saída (N unidades)
+        │
+        ▼
+Resíduo NNUE em centipawns
+        │
+        ▼
+Avaliação clássica PST + resíduo neural</pre><p>O trainer atual trabalha com uma cabeça residual descrita como <code>768 → N → 1</code>. N é controlado por <code>--N</code>; por exemplo, <code>--N 128</code> usa 128 unidades ocultas.</p>
+<h2>4. Pesos, bias e ativação</h2><ul><li><b>Pesos de entrada:</b> controlam quanto cada característica de peça/casa contribui para cada unidade oculta.</li><li><b>Bias:</b> valor inicial somado à ativação de cada unidade antes de considerar as peças.</li><li><b>Ativação:</b> transformação não linear que limita a contribuição das unidades.</li><li><b>Pesos de saída:</b> combinam as ativações para produzir o resíduo de avaliação.</li></ul><p>Em termos matemáticos, uma unidade pode ser entendida como uma soma ponderada das características ativas mais seu bias; em seguida, a ativação é aplicada e as unidades são combinadas pela camada de saída.</p>
+<h2>5. Forward pass: cálculo da avaliação</h2><p>O forward pass é a passagem dos dados pela rede para produzir uma saída. Para uma posição, o modelo calcula os acumuladores das duas perspectivas, aplica a ativação e combina as diferenças entre os lados. O resultado é um valor em centipawns que complementa a avaliação PST.</p><h2>6. Backpropagation: como os pesos mudam</h2><p>Durante o treinamento, a rede calcula uma previsão e compara essa previsão com a avaliação-alvo do Stockfish. A função de perda mede o erro. A backpropagation calcula gradientes que indicam como cada parâmetro contribuiu para esse erro; o otimizador usa esses gradientes para atualizar os pesos.</p><pre>posição + avaliação Stockfish
+             │
+             ▼
+         Forward pass
+             │
+             ▼
+       avaliação prevista
+             │
+             ▼
+      loss = erro do modelo
+             │
+             ▼
+       backpropagation
+             │
+             ▼
+      gradientes dos pesos
+             │
+             ▼
+      atualização do otimizador
+             │
+             └── próxima iteração</pre>
+<h2>7. O que os laboratórios visuais mostram?</h2><table><tr><th>Ferramenta</th><th>O que apresenta</th><th>Limite</th></tr><tr><td>Neural Studio didático</td><td>Entradas, pesos e bias de uma rede pequena de demonstração.</td><td>Não carrega nem altera os pesos NNUE reais do motor.</td></tr><tr><td>NNUE Weights Explorer</td><td>Contribuições das lanes compactadas por peça/casa, a partir de exportação .sfnn.</td><td>O arquivo compactado contém pesos quantizados/empacotados; não é a matriz float original.</td></tr><tr><td>Real Network Lab</td><td>Pesos float exportados pelo treinamento, forward pass e exemplo de gradientes.</td><td>A demonstração de gradientes não executa uma sessão de treinamento nem grava atualização de pesos.</td></tr><tr><td>Training Monitor</td><td>Loss, MAE, épocas, métricas e amostras/histogramas de pesos exportados.</td><td>Visualizar métricas não prova força de jogo maior.</td></tr></table>
+<h2>8. Exportar e inspecionar pesos</h2><p>O fluxo do BAT pode produzir <code>trained-network.json</code> e as métricas em <code>telemetry\metrics.json</code>. Abra o monitor e carregue o JSON de métricas. Para visualizar a rede float real, abra <code>real_network_lab.html</code> pelo servidor do Neural Studio e carregue o JSON exportado. Para examinar as lanes compactadas, use <code>export_nnue_inspection.bat</code> e a página <code>nnue_weights.html</code>.</p>
+<div class="warn"><b>Segurança:</b> arquivos Python pickle podem executar código durante a desserialização. Não abra nem exporte pickles baixados de pessoas ou fontes desconhecidas. Use somente arquivos gerados localmente pelo seu próprio treinamento. O exportador de inspeção da rede compactada restringe a entrada ao formato .sfnn.</div>
+<h2>9. Mais dados significam uma rede melhor?</h2><p>Não necessariamente. Mais partidas podem trazer diversidade, mas também duplicatas, ruído, posições desequilibradas e dados fora do objetivo. A qualidade das avaliações Stockfish, a cobertura de fases da partida, o desenho da arquitetura e a validação prática importam. Compare redes em partidas controladas, não apenas pela loss.</p>
+<h2>10. Leituras seguintes</h2><p>Consulte o <a href="02-treinamento.html">manual de treinamento</a> para executar o pipeline e o <a href="05-diagnostico.html">manual de diagnóstico</a> para interpretar resultados e erros.</p>
+<div class="foot">Sunfish NNUE · Manual 04 · Conceitos e ferramentas disponíveis no fork.</div></main></body></html>
