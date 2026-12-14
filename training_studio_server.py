@@ -21,9 +21,6 @@ def add_log(line):
             JOB["log_base"] += dropped
 
 def run_job(stage, command, cwd, cleanup=None):
-    with LOCK:
-        JOB.update(stage=stage, running=True, returncode=None, command=command,
-                   started=time.time(), ended=None, process=None, log=[], log_base=0)
     add_log("$ " + subprocess.list2cmdline(command))
     try:
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -50,7 +47,9 @@ def start(stage, command, cleanup=None):
     with LOCK:
         if JOB["running"]:
             raise ValueError("Já existe uma tarefa em execução.")
-        JOB["id"] = str(int(time.time() * 1000))
+        JOB.update(id=str(int(time.time() * 1000)), stage=stage, running=True,
+                   returncode=None, command=command, started=time.time(),
+                   ended=None, process=None, log=[], log_base=0)
     t = threading.Thread(target=run_job, args=(stage, command, ROOT, cleanup), daemon=True)
     t.start()
 
@@ -211,8 +210,9 @@ class Handler(SimpleHTTPRequestHandler):
                 folder=ROOT/"training_runs"/name
                 dataset=folder/(name+"_train.jsonl.zst")
                 if not dataset.is_file(): raise ValueError("Dataset não encontrado: "+str(dataset))
-                network=folder/(name+".pickle")
-                cache=folder/"cache.pkl"
+                network=folder/(name+".sfnn")
+                dataset_stat=dataset.stat()
+                cache=folder/("cache_%d_%d.pkl" % (dataset_stat.st_size, dataset_stat.st_mtime_ns))
                 telemetry=folder/"telemetry"
                 log=folder/"training.log"
                 cmd=[sys.executable,str(ROOT/"run_training_monitor.py"),"--telemetry-dir",str(telemetry),
@@ -223,7 +223,8 @@ class Handler(SimpleHTTPRequestHandler):
                      "--threads",str(int(data.get("torch_threads",4))),"--quiet",str(int(data.get("quiet",1))),
                      "--float-out",str(folder/"inspection_float.pkl")]
                 start("Treinando rede NNUE",cmd)
-                return self.send_json({"ok":True,"network":str(network)})
+                return self.send_json({"ok":True,"network":str(network),"cache":str(cache),
+                                       "message":"Treinamento iniciado. A saída .sfnn é compatível com EvalFile do motor."})
             if path == "/api/stop":
                 with LOCK: proc=JOB.get("process")
                 if proc and proc.poll() is None:
