@@ -79,15 +79,16 @@ def run_safe_sql(db, sql, limit=1000):
         if action == sqlite3.SQLITE_READ and arg1 in allowed: return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_FUNCTION and (arg2 or arg1 or "").lower() in {"count","min","max","avg","sum","lower","upper","length","coalesce","substr","trim","round"}: return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
+    limit = max(1, min(int(limit), 1000000))
     db.set_authorizer(authorizer)
     try:
         cur = db.execute(sql)
         names = [d[0] for d in (cur.description or [])]
         if "id" not in names:
             raise ValueError("A consulta precisa retornar a coluna id para identificar as partidas.")
-        rows = cur.fetchmany(max(1, min(int(limit), 1000)))
-        count = db.execute("SELECT changes()").fetchone()[0]
-        return {"columns": names, "games": [dict(zip(names, row)) for row in rows], "truncated": len(rows) == max(1, min(int(limit), 1000))}
+        rows = cur.fetchmany(limit + 1)
+        total = db.execute("SELECT count(*) FROM (" + sql + ")").fetchone()[0]
+        return {"columns": names, "games": [dict(zip(names, row)) for row in rows[:limit]], "total": total, "truncated": total > limit}
     finally:
         db.set_authorizer(None)
 
