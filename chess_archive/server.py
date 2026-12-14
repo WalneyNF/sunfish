@@ -1,0 +1,55 @@
+from __future__ import annotations
+import json, threading, uuid, webbrowser
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
+from .archive import ChessArchive
+DB=Path("chess_archive/library.sqlite3")
+ROOT=Path(__file__).resolve().parent
+TASKS={}; LOCK=threading.Lock()
+def run_import(task_id,path):
+    with LOCK: TASKS[task_id]={"status":"running","message":"Importando...","result":None}
+    try:
+        with ChessArchive(DB) as db: result=db.import_path(path)
+        with LOCK: TASKS[task_id]={"status":"completed","message":"Importação concluída","result":result}
+    except Exception as exc:
+        with LOCK: TASKS[task_id]={"status":"error","message":str(exc),"result":None}
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def send_data(self,data,status=200,kind="application/json; charset=utf-8"):
+        raw=(json.dumps(data,ensure_ascii=False).encode() if kind.startswith("application/json") else data)
+        self.send_response(status); self.send_header("Content-Type",kind); self.send_header("Content-Length",str(len(raw))); self.end_headers(); self.wfile.write(raw)
+    def do_GET(self):
+        if self.path=="/":
+            self.send_data((ROOT/"index.html").read_bytes(),kind="text/html; charset=utf-8"); return
+        if self.path=="/api/stats":
+            with ChessArchive(DB) as db: self.send_data(db.stats())
+            return
+        if self.path.startswith("/api/task/"):
+            tid=self.path.rsplit("/",1)[-1]
+            with LOCK: task=TASKS.get(tid)
+            self.send_data(task or {"status":"missing"},404 if task is None else 200); return
+        self.send_data({"error":"Rota não encontrada"},404)
+    def do_POST(self):
+        try:
+            data=json.loads(self.rfile.read(int(self.headers.get("Content-Length","0"))) or b"{}")
+            if self.path=="/api/import":
+                tid=uuid.uuid4().hex
+                threading.Thread(target=run_import,args=(tid,data["path"]),daemon=True).start()
+                self.send_data({"task_id":tid,"status":"started"}); return
+            with ChessArchive(DB) as db:
+                if self.path=="/api/search": self.send_data(db.search(data.get("filters"),data.get("limit",200),data.get("offset",0))); return
+                if self.path=="/api/export": self.send_data(db.export_selection(data.get("filters",{}),data.get("name","experimento"))); return
+            self.send_data({"error":"Rota não encontrada"},404)
+        except Exception as exc: self.send_data({"error":str(exc)},400)
+def main():
+    import argparse
+    global DB
+    p=argparse.ArgumentParser(); p.add_argument("--port",type=int,default=8766); p.add_argument("--db",default=str(DB)); a=p.parse_args()
+    DB=Path(a.db); server=ThreadingHTTPServer(("127.0.0.1",a.port),Handler)
+    url=f"http://127.0.0.1:{a.port}"
+    print(f"Biblioteca PGN: {url} | Banco: {DB.resolve()}",flush=True)
+    threading.Timer(1.0,lambda:webbrowser.open(url)).start()
+    try: server.serve_forever()
+    except KeyboardInterrupt: pass
+    finally: server.server_close()
+if __name__=="__main__": main()
