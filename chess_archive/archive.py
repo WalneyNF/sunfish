@@ -58,7 +58,7 @@ class ChessArchive:
         self.db.commit()
         cur.execute("UPDATE sources SET games_read=?,games_added=?,duplicates=?,invalid_games=? WHERE id=?",(counts["read"],counts["added"],counts["duplicates"],counts["invalid"],source_id)); self.db.commit()
         return counts
-    def import_path(self,path):
+    def import_path(self,path,progress=None):
         path=Path(path).expanduser().resolve()
         if not path.exists(): raise FileNotFoundError(path)
         if path.is_file() and path.suffix.lower() not in (".pgn",".zip"): raise ValueError("Selecione um arquivo PGN ou ZIP.")
@@ -69,6 +69,8 @@ class ChessArchive:
             c=self._read_stream(stream,label,iid)
             for k,v in c.items(): total[k]+=v
             total["files"]+=1
+            if progress is not None:
+                progress({"phase":"file_completed","file":label,"files_completed":total["files"],"games_read":total["read"],"games_added":total["added"],"duplicates":total["duplicates"]})
         try:
             if path.is_dir() or path.suffix.lower()==".pgn":
                 for i,f in enumerate(files,1):
