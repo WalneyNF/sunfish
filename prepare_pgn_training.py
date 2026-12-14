@@ -76,7 +76,8 @@ def main():
                                 for ply,move in enumerate(game.mainline_moves(),start=1):
                                     if ply>=args.min_ply and (ply-args.min_ply)%args.every_plies==0:
                                         fen=board.fen()
-                                        if not args.skip_duplicates or fen not in seen:
+                                        sample_key = fen + "|" + move.uci()
+                                        if not args.skip_duplicates or sample_key not in seen:
                                             try:
                                                 info=engine.analyse(board,chess.engine.Limit(depth=args.depth))
                                                 score=info["score"].white().score(mate_score=10000)
@@ -85,7 +86,7 @@ def main():
                                                     row={"fen":fen,"played_move":move.uci(),"ply":ply,"game_result":game.headers.get("Result","*"),"evals":[{"depth":info.get("depth",args.depth),"pvs":[{"cp":int(score),"line":" ".join(m.uci() for m in pv)}]}]}
                                                     dst.write(json.dumps(row,separators=(",",":"))+"\n")
                                                     total_positions+=1
-                                                    if args.skip_duplicates: seen.add(fen)
+                                                    if args.skip_duplicates: seen.add(sample_key)
                                                     if total_positions%25==0:
                                                         elapsed=max(time.time()-started,.001)
                                                         print(f"  Posições avaliadas: {total_positions:,}/{limit_label} | {total_positions/elapsed:.1f}/s | partidas: {total_games}",flush=True)
