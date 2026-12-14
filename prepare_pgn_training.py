@@ -82,7 +82,7 @@ def main():
                                                 score=info["score"].white().score(mate_score=10000)
                                                 pv=info.get("pv",[])
                                                 if score is not None and pv:
-                                                    row={"fen":fen,"evals":[{"depth":info.get("depth",args.depth),"pvs":[{"cp":int(score),"line":" ".join(m.uci() for m in pv)}]}]}
+                                                    row={"fen":fen,"played_move":move.uci(),"ply":ply,"game_result":game.headers.get("Result","*"),"evals":[{"depth":info.get("depth",args.depth),"pvs":[{"cp":int(score),"line":" ".join(m.uci() for m in pv)}]}]}
                                                     dst.write(json.dumps(row,separators=(",",":"))+"\n")
                                                     total_positions+=1
                                                     if args.skip_duplicates: seen.add(fen)
