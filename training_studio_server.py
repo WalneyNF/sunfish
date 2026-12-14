@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Local-only web controller for Sunfish NNUE data preparation and training."""
 from __future__ import annotations
-import json, os, subprocess, sys, threading, time
-from pathlib import Path
+import json, os, subprocess, sys, threading, time, zipfile, io, tempfile, shutil
+from pathlib import Path, PurePosixPath
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse
 
@@ -18,7 +18,7 @@ def add_log(line):
         if len(JOB["log"]) > 4000:
             JOB["log"] = JOB["log"][-4000:]
 
-def run_job(stage, command, cwd):
+def run_job(stage, command, cwd, cleanup=None):
     with LOCK:
         JOB.update(stage=stage, running=True, returncode=None, command=command,
                    started=time.time(), ended=None, process=None, log=[])
@@ -39,16 +39,57 @@ def run_job(stage, command, cwd):
         code = -1
         add_log("ERRO: " + repr(exc))
     finally:
+        if cleanup:
+            shutil.rmtree(cleanup, ignore_errors=True)
         with LOCK:
             JOB.update(running=False, returncode=code, ended=time.time(), process=None)
 
-def start(stage, command):
+def start(stage, command, cleanup=None):
     with LOCK:
         if JOB["running"]:
             raise ValueError("Já existe uma tarefa em execução.")
         JOB["id"] = str(int(time.time() * 1000))
-    t = threading.Thread(target=run_job, args=(stage, command, ROOT), daemon=True)
+    t = threading.Thread(target=run_job, args=(stage, command, ROOT, cleanup), daemon=True)
     t.start()
+
+def pgn_members(archive):
+    with zipfile.ZipFile(archive) as zf:
+        return [info for info in zf.infolist()
+                if not info.is_dir() and info.filename.lower().endswith(".pgn")]
+
+def count_pgn_stream(stream, chess_pgn):
+    total = 0
+    while chess_pgn.read_game(stream) is not None:
+        total += 1
+    return total
+
+def stage_pgn_folder(source, destination):
+    destination = Path(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    loose = sorted([p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".pgn"])
+    archives = sorted([p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".zip"])
+    copied = 0
+    for file_path in loose:
+        rel = file_path.relative_to(source)
+        target = destination / "loose" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file_path, target)
+        copied += 1
+    for archive_index, archive in enumerate(archives, 1):
+        with zipfile.ZipFile(archive) as zf:
+            for info in zf.infolist():
+                if info.is_dir() or not info.filename.lower().endswith(".pgn"):
+                    continue
+                member = PurePosixPath(info.filename)
+                if member.is_absolute() or ".." in member.parts:
+                    add_log("Ignorado caminho inseguro no ZIP: " + info.filename)
+                    continue
+                target = destination / f"zip_{archive_index}_{archive.stem}" / Path(*member.parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as src, target.open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                copied += 1
+    return copied
 
 def safe_path(value, must_exist=False):
     p = Path(value).expanduser()
@@ -99,17 +140,34 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/scan":
                 folder = safe_path(data.get("pgn_folder",""), True)
                 if not folder.is_dir(): raise ValueError("A origem precisa ser uma pasta.")
-                files = sorted(set(folder.rglob("*.pgn")) | set(folder.rglob("*.PGN")))
-                games = 0
+                loose = sorted([p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".pgn"])
+                archives = sorted([p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".zip"])
+                total_files = len(loose)
+                total_games = 0
+                samples = [str(p) for p in loose[:8]]
                 try:
                     import chess.pgn
-                    for f in files:
-                        with f.open("r",encoding="utf-8-sig",errors="replace") as stream:
-                            while chess.pgn.read_game(stream) is not None: games += 1
+                    for f in loose:
+                        with f.open("r", encoding="utf-8-sig", errors="replace") as stream:
+                            total_games += count_pgn_stream(stream, chess.pgn)
+                    for archive in archives:
+                        try:
+                            with zipfile.ZipFile(archive) as zf:
+                                for info in zf.infolist():
+                                    if info.is_dir() or not info.filename.lower().endswith(".pgn"):
+                                        continue
+                                    total_files += 1
+                                    if len(samples) < 8:
+                                        samples.append(str(archive) + " :: " + info.filename)
+                                    with zf.open(info, "r") as raw:
+                                        with io.TextIOWrapper(raw, encoding="utf-8-sig", errors="replace") as stream:
+                                            total_games += count_pgn_stream(stream, chess.pgn)
+                        except (zipfile.BadZipFile, OSError) as exc:
+                            add_log("ZIP ignorado durante análise: " + str(archive) + " · " + str(exc))
                 except ImportError:
-                    games = None
-                return self.send_json({"files":len(files),"games":games,"folder":str(folder),
-                                       "sample":[str(x) for x in files[:8]]})
+                    total_games = None
+                return self.send_json({"files":total_files,"archives":len(archives),"games":total_games,
+                                       "folder":str(folder),"sample":samples})
             if path == "/api/prepare":
                 pgn = safe_path(data.get("pgn_folder",""), True)
                 sf = safe_path(data.get("stockfish",""), True)
@@ -119,13 +177,23 @@ class Handler(SimpleHTTPRequestHandler):
                 outdir = ROOT / "training_runs" / name
                 outdir.mkdir(parents=True,exist_ok=True)
                 out = outdir / (name + "_train.jsonl.zst")
-                cmd=[sys.executable,str(ROOT/"prepare_pgn_training.py"),"--pgn",str(pgn),
-                     "--stockfish",str(sf),"--out",str(out),"--depth",str(int(data.get("depth",10))),
-                     "--max-positions",str(int(data.get("max_positions",0))),"--every-plies",str(int(data.get("every_plies",2))),
-                     "--min-ply",str(int(data.get("min_ply",8))),"--threads",str(int(data.get("sf_threads",2))),
-                     "--hash",str(int(data.get("hash",256)))]
-                start("Preparando dataset",cmd)
-                return self.send_json({"ok":True,"output":str(out)})
+                staging = tempfile.mkdtemp(prefix="sunfish_pgn_")
+                try:
+                    staged_count = stage_pgn_folder(pgn, staging)
+                    if staged_count == 0:
+                        shutil.rmtree(staging, ignore_errors=True)
+                        raise ValueError("Nenhum arquivo .pgn foi encontrado diretamente ou dentro dos ZIPs desta pasta.")
+                    staged_pgn = Path(staging)
+                    cmd=[sys.executable,str(ROOT/"prepare_pgn_training.py"),"--pgn",str(staged_pgn),
+                         "--stockfish",str(sf),"--out",str(out),"--depth",str(int(data.get("depth",10))),
+                         "--max-positions",str(int(data.get("max_positions",0))),"--every-plies",str(int(data.get("every_plies",2))),
+                         "--min-ply",str(int(data.get("min_ply",8))),"--threads",str(int(data.get("sf_threads",2))),
+                         "--hash",str(int(data.get("hash",256)))]
+                    start("Preparando dataset",cmd,cleanup=staging)
+                except Exception:
+                    shutil.rmtree(staging, ignore_errors=True)
+                    raise
+                return self.send_json({"ok":True,"output":str(out),"pgn_files_staged":staged_count})
             if path == "/api/train":
                 name = "".join(c for c in data.get("experiment","dataset_completo") if c.isalnum() or c in "-_").strip("._")
                 if not name: raise ValueError("Nome do experimento inválido.")
