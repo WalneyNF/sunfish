@@ -203,7 +203,7 @@ O primeiro módulo didático do **Sunfish Neural Studio** permite visualizar uma
 3. O navegador abrirá em `http://127.0.0.1:8765`.
 4. Para encerrar, feche a janela do Prompt de Comando.
 
-O módulo didático é a primeira etapa. A inspeção de arquivos NNUE reais, treinamento acompanhado e importação/seleção de PGNs serão implementados como etapas separadas, sem substituir a rede usada pelo Arena.
+O módulo didático é acompanhado por um inspetor de contribuições compactadas, um fluxo local de preparação/treinamento com PGNs e um laboratório de pesos float para forward pass e backpropagation. Os experimentos ficam separados da rede usada pelo Arena.
 
 ### Inspecionar a rede NNUE usada pelo motor
 
@@ -251,3 +251,6 @@ Execute abrir_training_monitor.bat e carregue training_runs\NOME\telemetry\metri
 - O treinador atual começa uma nova rede com inicialização aleatória; este fluxo não faz fine-tuning de uma rede .sfnn existente.
 
 Configuração inicial recomendada para CPU: profundidade 8–10, até 20.000 posições, 3–5 épocas, batch 256 e 2 threads. Primeiro valide o processo com uma coleção pequena. A avaliação Stockfish de cada posição pode levar bastante tempo; profundidade e quantidade de posições aumentam diretamente o custo.
+### Inspecionar o forward pass e a backpropagation com pesos reais
+O treinamento também exporta training_runs\NOME\trained-network.json, contendo a matriz float E, bias, pesos de saída e tabelas PST. Execute abrir_training_monitor.bat e acesse http://127.0.0.1:8765/real_network_lab.html. Carregue esse JSON, informe uma FEN e a avaliação-alvo Stockfish em centipawns e clique em Executar forward + backprop.
+O laboratório calcula as ativações reais dos neurônios, a avaliação PST + resíduo NNUE, a loss e gradientes de um exemplo para E, bias e v. Ele não atualiza pesos; quem realiza as atualizações é o train_packed.py. O exportador usa pickle gerado localmente pelo próprio treinamento: nunca forneça a ele um pickle baixado de origem desconhecida.
