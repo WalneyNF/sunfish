@@ -44,6 +44,7 @@ def main():
     print(f"PGNs: {len(files)} arquivo(s) | Stockfish depth {args.depth}",flush=True)
     with tempfile.NamedTemporaryFile("w",encoding="utf-8",suffix=".jsonl",delete=False) as tmp:
         raw=Path(tmp.name)
+        tmp.close()  # Windows: release the handle before reopening and unlinking the file.
         try:
             with chess.engine.SimpleEngine.popen_uci(str(engine_path)) as engine:
                 engine.configure({"Threads":args.threads,"Hash":args.hash})
