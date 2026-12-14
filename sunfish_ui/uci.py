@@ -1,6 +1,6 @@
 # Advanced UCI interface
 
-import os, re, time
+import os, re, time, importlib
 from random import random
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -630,7 +630,8 @@ def run(sunfish_module, startpos):
 
         while True:
             try:
-                args = input().split()
+                line = input().strip()
+                args = line.split()
                 if not args:
                     continue
 
@@ -689,6 +690,8 @@ def run(sunfish_module, startpos):
                             f"option name {attr} type spin default {default} min {lo} max {hi}"
                         )
                     print("option name Ponder type check default false")
+                    if hasattr(sunfish, "NET_PATH") and hasattr(sunfish, "from_board"):
+                        print("option name EvalFile type string default", sunfish.NET_PATH)
                     if hasattr(sunfish, "TABLE_SIZE"):
                         # The standard UCI Hash option is in MB; a sunfish
                         # table entry costs roughly 1KB.
@@ -696,13 +699,43 @@ def run(sunfish_module, startpos):
                     print("uciok")
 
                 elif args[0] == "setoption":
-                    _, uci_key, _, uci_value = args[1:]
-                    if uci_key == "Hash" and hasattr(sunfish, "TABLE_SIZE"):
-                        # Standard UCI Hash is in MB, ~1KB per table entry
-                        sunfish.TABLE_SIZE = int(uci_value) * 1000
-                    # Skip options we don't store, like "Ponder"
-                    elif uci_key in sunfish.opt_ranges:
-                        setattr(sunfish, uci_key, int(uci_value))
+                    match = re.match(r"^setoption\s+name\s+EvalFile\s+value\s+(.+)$", line, re.I)
+                    if match and hasattr(sunfish, "NET_PATH") and hasattr(sunfish, "from_board"):
+                        requested = match.group(1).strip()
+                        if len(requested) >= 2 and requested[0] == requested[-1] and requested[0] in (chr(34), chr(39)):
+                            requested = requested[1:-1]
+                        requested = os.path.abspath(os.path.expandvars(os.path.expanduser(requested)))
+                        previous_env = os.environ.get("SF_NET")
+                        old_positions = [(p.board, p.wc, p.bc, p.ep, p.kp, getattr(p, "pf", 0)) for p in hist]
+                        try:
+                            if not os.path.isfile(requested):
+                                raise FileNotFoundError(requested)
+                            os.environ["SF_NET"] = requested
+                            importlib.reload(sunfish)
+                            startpos = sunfish.from_board(sunfish.initial)
+                            hist = [sunfish.from_board(board, wc, bc, ep, kp, pf) for board, wc, bc, ep, kp, pf in old_positions]
+                            searcher = sunfish.Searcher()
+                            lag = prev = None
+                            print("info string EvalFile loaded", sunfish.NET_PATH)
+                        except (Exception, SystemExit) as exc:
+                            if previous_env is None:
+                                os.environ.pop("SF_NET", None)
+                            else:
+                                os.environ["SF_NET"] = previous_env
+                            try:
+                                importlib.reload(sunfish)
+                                startpos = sunfish.from_board(sunfish.initial)
+                                hist = [sunfish.from_board(board, wc, bc, ep, kp, pf) for board, wc, bc, ep, kp, pf in old_positions]
+                                searcher = sunfish.Searcher()
+                            except (Exception, SystemExit) as restore_error:
+                                raise RuntimeError("Falha ao restaurar a rede anterior: %s" % restore_error) from exc
+                            print("info string EvalFile error", str(exc))
+                    else:
+                        _, uci_key, _, uci_value = args[1:]
+                        if uci_key == "Hash" and hasattr(sunfish, "TABLE_SIZE"):
+                            sunfish.TABLE_SIZE = int(uci_value) * 1000
+                        elif uci_key in sunfish.opt_ranges:
+                            setattr(sunfish, uci_key, int(uci_value))
 
                 # Tournament managers reuse the engine process for many games.
                 # Start each game with fresh tables: it frees the memory of
