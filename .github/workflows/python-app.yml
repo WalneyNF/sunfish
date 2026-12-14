@@ -167,7 +167,7 @@ jobs:
       with:
         python-version: '3.12'
     - name: Compile PGN training tools
-      run: python -m py_compile prepare_pgn_training.py run_training_monitor.py
+      run: python -m py_compile prepare_pgn_training.py run_training_monitor.py export_training_network.py nnue_4k/packed/train_packed.py
     - name: UCI smoke test on Windows
       run: |
         python -c "import subprocess,sys; p=subprocess.run([sys.executable,'-u','sunfish.py'],input=b'uci\nisready\nposition startpos\ngo movetime 300\nquit\n',capture_output=True,timeout=120); print(p.stdout.decode()); print('STDERR:', p.stderr.decode(), file=sys.stderr); sys.exit(0 if ('uciok' in p.stdout.decode() and 'bestmove' in p.stdout.decode()) else 1)"
