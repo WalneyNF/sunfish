@@ -3,6 +3,7 @@ import json, threading, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from .archive import ChessArchive
+from .training import PRESETS, build_query, run_safe_sql, create_experiment
 DB=Path("chess_archive/library.sqlite3")
 ROOT=Path(__file__).resolve().parent
 TASKS={}; LOCK=threading.Lock()
@@ -24,6 +25,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=="/":
             self.send_data((ROOT/"index.html").read_bytes(),kind="text/html; charset=utf-8"); return
+        if self.path=="/training":
+            self.send_data((ROOT/"training.html").read_bytes(),kind="text/html; charset=utf-8"); return
+        if self.path=="/api/presets":
+            self.send_data({"presets":PRESETS}); return
         if self.path=="/api/stats":
             with ChessArchive(DB) as db: self.send_data(db.stats())
             return
@@ -42,6 +47,20 @@ class Handler(BaseHTTPRequestHandler):
             with ChessArchive(DB) as db:
                 if self.path=="/api/search": self.send_data(db.search(data.get("filters"),data.get("limit",200),data.get("offset",0))); return
                 if self.path=="/api/export": self.send_data(db.export_selection(data.get("filters",{}),data.get("name","experimento"))); return
+                if self.path=="/api/advanced-search":
+                    query, params = build_query(data.get("spec", {}))
+                    count_query = query.split(" ORDER BY ")[0]
+                    total = db.db.execute("SELECT count(*) FROM (" + count_query + ")", params).fetchone()[0]
+                    rows = db.db.execute(query + " LIMIT ? OFFSET ?", params + [max(1,min(int(data.get("limit",100)),1000)),max(0,int(data.get("offset",0)))]).fetchall()
+                    self.send_data({"sql":query,"parameters":params,"total":total,"games":[dict(row) for row in rows]}); return
+                if self.path=="/api/sql":
+                    sql=data.get("sql","")
+                    result=run_safe_sql(db.db,sql,limit=data.get("limit",100))
+                    result["total"]=db.db.execute("SELECT count(*) FROM ("+sql+")").fetchone()[0]
+                    self.send_data(result); return
+                if self.path=="/api/create-training":
+                    result=create_experiment(db.db,data.get("name","experimento"),data.get("spec",{}),data.get("sql"),seed=int(data.get("seed",42)))
+                    self.send_data(result); return
             self.send_data({"error":"Rota não encontrada"},404)
         except Exception as exc: self.send_data({"error":str(exc)},400)
 def main():
