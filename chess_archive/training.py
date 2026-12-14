@@ -120,7 +120,9 @@ def create_experiment(db, name, spec, sql=None, params=None, seed=42):
     valid_end = train_end + int(total * 0.1)
     splits = {"train": rows[:train_end], "validation": rows[train_end:valid_end], "test": rows[valid_end:]}
     out = Path("training_runs") / safe
-    out.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        raise ValueError(f"Já existe um experimento chamado {safe}. Escolha outro nome para não sobrescrever seus arquivos.")
+    out.mkdir(parents=True, exist_ok=False)
     digest = hashlib.sha256()
     for split, split_rows in splits.items():
         target = out / f"{split}.pgn"
