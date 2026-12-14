@@ -24,6 +24,7 @@ def test_arena_evalfile_option_switches_network_with_spaces(tmp_path):
     env["TM_MANAGER"] = "legacy"
     commands = [
         "uci\n",
+        "isready\n",
         f'setoption name EvalFile value "{selected}"\n',
         "uci\n",
         "isready\n",
