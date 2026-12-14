@@ -151,6 +151,7 @@ p.add_argument("--valn", type=int, default=0,
 p.add_argument("--cache", default="")
 p.add_argument("--workers", type=int, default=0,
                help="parse the dump with this many processes (0 = in-process)")
+p.add_argument("--float-out", default="", help="export best raw float weights as a trusted local pickle")
 p.add_argument("--threads", type=int, default=0,
                help="torch CPU threads (0 = torch default)")
 args = p.parse_args()
@@ -556,6 +557,11 @@ def export(path):
         E = model.weight().detach()                        # (B*768, N)
         b = model.bias.detach().tolist()
         v = model.v.detach().tolist()
+        if args.float_out:
+            pnet.save(args.float_out, {"kind": "float-training", "B": args.kb,
+                                       "N": N, "E": E.tolist(), "bias": b,
+                                       "v": v, "clampcp": args.clampcp,
+                                       "segs": SEGS, "base_kind": args.base})
         phs = ({"phase": args.phase, "phase_s": model.s.detach().tolist()}
                if args.phase else {})
         bil = {}
