@@ -10,7 +10,7 @@ SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT, source_path TEXT NOT NULL, files_seen INTEGER NOT NULL DEFAULT 0, games_read INTEGER NOT NULL DEFAULT 0, games_added INTEGER NOT NULL DEFAULT 0, duplicates INTEGER NOT NULL DEFAULT 0, invalid_games INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'running', details TEXT);
 CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY, import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE, path TEXT NOT NULL, file_size INTEGER NOT NULL DEFAULT 0, games_read INTEGER NOT NULL DEFAULT 0, games_added INTEGER NOT NULL DEFAULT 0, duplicates INTEGER NOT NULL DEFAULT 0, invalid_games INTEGER NOT NULL DEFAULT 0, error TEXT);
-CREATE TABLE IF NOT EXISTS games(id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, pgn TEXT NOT NULL, white TEXT NOT NULL DEFAULT '?', black TEXT NOT NULL DEFAULT '?', result TEXT NOT NULL DEFAULT '*', event TEXT NOT NULL DEFAULT '?', site TEXT NOT NULL DEFAULT '?', date TEXT NOT NULL DEFAULT '????.??.??', eco TEXT NOT NULL DEFAULT '', white_elo INTEGER, black_elo INTEGER, ply_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS games(id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, pgn TEXT NOT NULL, white TEXT NOT NULL DEFAULT '?', black TEXT NOT NULL DEFAULT '?', result TEXT NOT NULL DEFAULT '*', event TEXT NOT NULL DEFAULT '?', site TEXT NOT NULL DEFAULT '?', date TEXT NOT NULL DEFAULT '????.??.??', eco TEXT NOT NULL DEFAULT '', white_elo INTEGER, black_elo INTEGER, time_control TEXT NOT NULL DEFAULT '', ply_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS game_sources(game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE, source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE, PRIMARY KEY(game_id,source_id));
 CREATE TABLE IF NOT EXISTS experiments(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, filter_json TEXT NOT NULL, game_count INTEGER NOT NULL, pgn_path TEXT NOT NULL, fingerprint TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_games_players ON games(white,black);
@@ -30,6 +30,38 @@ class ChessArchive:
         schema_cursor = self.db.executescript(SCHEMA)
         schema_cursor.close()
         self.db.commit()
+        cols={r["name"] for r in self.db.execute("PRAGMA table_info(games)")}
+        if "time_control" not in cols:
+            self.db.execute("ALTER TABLE games ADD COLUMN time_control TEXT NOT NULL DEFAULT ''")
+            self.db.commit()
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_games_time_control ON games(time_control)")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS personalities(
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '',
+            reference_elo_min INTEGER, reference_elo_max INTEGER, dataset_filter_json TEXT NOT NULL DEFAULT '{}',
+            network_path TEXT NOT NULL DEFAULT '', book_path TEXT NOT NULL DEFAULT '', engine_path TEXT NOT NULL DEFAULT '',
+            uci_options_json TEXT NOT NULL DEFAULT '{}', search_limit TEXT NOT NULL DEFAULT '',
+            measured_elo REAL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        self.db.commit()
+        self.backfill_time_controls()
+    def backfill_time_controls(self):
+        rows=self.db.execute("SELECT id,pgn FROM games WHERE time_control=''").fetchall()
+        for row in rows:
+            try:
+                game=chess.pgn.read_game(io.StringIO(row["pgn"]))
+                tc=game.headers.get("TimeControl","") if game else ""
+                self.db.execute("UPDATE games SET time_control=? WHERE id=?",(tc,row["id"]))
+            except Exception:
+                continue
+        self.db.commit()
+    def player_catalog(self, query="", limit=5000):
+        q=str(query or "").strip()
+        rows=self.db.execute("""SELECT name,SUM(white_games) white_games,SUM(black_games) black_games,
+            SUM(white_games+black_games) total_games FROM (
+            SELECT white name,COUNT(*) white_games,0 black_games FROM games WHERE white<>'?' GROUP BY white
+            UNION ALL SELECT black name,0 white_games,COUNT(*) black_games FROM games WHERE black<>'?' GROUP BY black
+            ) WHERE name LIKE ? GROUP BY name ORDER BY total_games DESC,name COLLATE NOCASE LIMIT ?""",
+            ("%"+q+"%",max(1,min(int(limit),5000)))).fetchall()
+        return [dict(r) for r in rows]
     def close(self): self.db.close()
     def __enter__(self): return self
     def __exit__(self,*args): self.close()
@@ -52,8 +84,8 @@ class ChessArchive:
             counts["read"]+=1
             if game.errors: counts["invalid"]+=1; continue
             pgn=self._pgn(game); fp=self._fingerprint(game,pgn); h=game.headers
-            vals=(fp,pgn,h.get("White","?"),h.get("Black","?"),h.get("Result","*"),h.get("Event","?"),h.get("Site","?"),h.get("Date","????.??.??"),h.get("ECO",""),self._elo(h.get("WhiteElo")),self._elo(h.get("BlackElo")),game.end().board().ply())
-            cur.execute("INSERT OR IGNORE INTO games(fingerprint,pgn,white,black,result,event,site,date,eco,white_elo,black_elo,ply_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",vals)
+            vals=(fp,pgn,h.get("White","?"),h.get("Black","?"),h.get("Result","*"),h.get("Event","?"),h.get("Site","?"),h.get("Date","????.??.??"),h.get("ECO",""),self._elo(h.get("WhiteElo")),self._elo(h.get("BlackElo")),h.get("TimeControl",""),game.end().board().ply())
+            cur.execute("INSERT OR IGNORE INTO games(fingerprint,pgn,white,black,result,event,site,date,eco,white_elo,black_elo,time_control,ply_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",vals)
             if cur.rowcount: gid=cur.lastrowid; counts["added"]+=1
             else: gid=cur.execute("SELECT id FROM games WHERE fingerprint=?",(fp,)).fetchone()["id"]; counts["duplicates"]+=1
             cur.execute("INSERT OR IGNORE INTO game_sources(game_id,source_id) VALUES(?,?)",(gid,source_id)); pending+=1
