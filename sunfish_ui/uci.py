@@ -705,6 +705,7 @@ def run(sunfish_module, startpos):
                         if len(requested) >= 2 and requested[0] == requested[-1] and requested[0] in (chr(34), chr(39)):
                             requested = requested[1:-1]
                         requested = os.path.abspath(os.path.expandvars(os.path.expanduser(requested)))
+                        previous_env = os.environ.get("SF_NET")
                         old_positions = [(p.board, p.wc, p.bc, p.ep, p.kp, getattr(p, "pf", 0)) for p in hist]
                         candidate_name = "_sunfish_evalfile_runtime"
                         candidate = None
@@ -727,6 +728,10 @@ def run(sunfish_module, startpos):
                             lag = prev = None
                             print("info string EvalFile loaded", sunfish.NET_PATH)
                         except (Exception, SystemExit) as exc:
+                            if previous_env is None:
+                                os.environ.pop("SF_NET", None)
+                            else:
+                                os.environ["SF_NET"] = previous_env
                             if candidate is not None:
                                 sys.modules.pop(candidate_name, None)
                             print("info string EvalFile error", str(exc))
