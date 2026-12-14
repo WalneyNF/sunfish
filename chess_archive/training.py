@@ -18,6 +18,7 @@ FIELDS = {
     "white_elo": ("Elo das brancas", "g.white_elo", "number"),
     "black_elo": ("Elo das pretas", "g.black_elo", "number"),
     "time_control": ("TimeControl", "g.time_control", "text"),
+    "time_class": ("Ritmo", "g.time_class", "text"),
     "ply_count": ("Meios-lances", "g.ply_count", "number"),
 }
 OPERATORS = {
