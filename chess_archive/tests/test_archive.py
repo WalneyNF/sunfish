@@ -23,3 +23,23 @@ def test_import_directory_and_zip(tmp_path):
   result=db.import_path(archive)
   assert result["files"]==2 and result["read"]==2 and result["added"]==0 and result["duplicates"]==2
   assert db.stats()["games"]==2
+
+def test_directory_imports_pgns_inside_multiple_zip_files(tmp_path):
+ import zipfile
+ root=tmp_path/"pgns_zip"
+ root.mkdir()
+ pgn_a='[Event "Zip A"]\n[White "Player A"]\n[Black "Player B"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n'
+ pgn_b='[Event "Zip B"]\n[White "Player C"]\n[Black "Player D"]\n[Result "0-1"]\n\n1. d4 d5 0-1\n'
+ with zipfile.ZipFile(root/"partidas_1.zip","w") as z:
+  z.writestr("lote/a.pgn",pgn_a)
+ with zipfile.ZipFile(root/"partidas_2.zip","w") as z:
+  z.writestr("lote/b.pgn",pgn_b)
+ with ChessArchive(tmp_path/"library.sqlite3") as db:
+  result=db.import_path(root)
+  assert result["files"]==2
+  assert result["read"]==2
+  assert result["added"]==2
+  assert result["duplicates"]==0
+  assert db.stats()["games"]==2
+  found=db.search({"player":"Player"},limit=10)
+  assert found["total"]==2
