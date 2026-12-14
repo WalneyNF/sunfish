@@ -253,7 +253,7 @@ def parse(path, limit, workers=0):
 
     def chunks():
         while True:
-            lines = stream.readlines(1 << 23)      # ~8 MB of text
+            lines = stream.readlines(1 << 20)      # ~1 MB chunks keep local progress responsive
             if not lines:
                 return
             yield lines
@@ -268,8 +268,7 @@ def parse(path, limit, workers=0):
             PSTC.extend(ps)
             Y.extend(y)
             KB.extend(kb)
-            if len(Y) % 1_000_000 < len(y):
-                print("  ...%dM positions" % (len(Y) // 1_000_000), flush=True)
+            print("  Dataset: %s posições lidas" % format(len(Y), ","), flush=True)
             if len(Y) >= limit:
                 return True
         return False
@@ -642,11 +641,15 @@ with torch.no_grad():
           % (((torch.sigmoid(vy * 0) - sy) ** 2).mean(),
              ((torch.sigmoid(vp / K) - sy) ** 2).mean(), len(val_ids)), flush=True)
 
+print("Divisão do dataset: %d treino | %d validação | %d total" %
+      (len(train_ids), len(val_ids), n), flush=True)
 best = float("inf")
 for epoch in range(args.epochs):
     model.train()
     tl = tn = 0
-    for fi, mi, fo, ps, y in batches(train_ids, args.batch):
+    train_steps = max(1, (len(train_ids) + args.batch - 1) // args.batch)
+    report_every = max(1, train_steps // 20)
+    for step, (fi, mi, fo, ps, y) in enumerate(batches(train_ids, args.batch), 1):
         pred = model(fi, mi, fo, ps)
         loss = ((torch.sigmoid(pred / K) - torch.sigmoid(y / K)).abs()
                 ** args.losspow).mean()
@@ -662,12 +665,18 @@ for epoch in range(args.epochs):
                 model.s.clamp_(1.0 / args.phasecap, args.phasecap)
         tl += loss.item() * len(y)
         tn += len(y)
+        if step % report_every == 0 or step == train_steps:
+            print("epoch %d/%d · batch %d/%d · loss parcial %.5f" %
+                  (epoch + 1, args.epochs, step, train_steps, tl / max(1, tn)), flush=True)
     sched.step()
     model.eval()
     vl = vn = mae = sat = 0
     cvl = cvn = 0.0
+    val_steps = max(1, (len(val_ids) + args.batch - 1) // args.batch)
+    val_report_every = max(1, val_steps // 10)
     with torch.no_grad():
-        for fi, mi, fo, ps, y in batches(val_ids, args.batch, shuffle=False):
+        for step, (fi, mi, fo, ps, y) in enumerate(
+                batches(val_ids, args.batch, shuffle=False), 1):
             pred = model(fi, mi, fo, ps)
             se = (torch.sigmoid(pred / K) - torch.sigmoid(y / K)) ** 2
             vl += se.mean().item() * len(y)
@@ -678,6 +687,9 @@ for epoch in range(args.epochs):
                 cm = ((ps <= -200) & (y >= 50)) | ((ps >= 200) & (y <= -50))
                 cvl += se[cm].sum().item()
                 cvn += cm.sum().item()
+            if step % val_report_every == 0 or step == val_steps:
+                print("validação epoch %d/%d · batch %d/%d" %
+                      (epoch + 1, args.epochs, step, val_steps), flush=True)
     tag = ""
     if vl / vn < best:
         best = vl / vn
