@@ -104,8 +104,8 @@ class ChessArchive:
         rows=self.db.execute("SELECT id,white,black,result,event,date,eco,white_elo,black_elo,ply_count FROM games"+clause+" ORDER BY id DESC LIMIT ? OFFSET ?",args+[max(1,min(int(limit),1000)),max(0,int(offset))]).fetchall()
         return {"total":total,"games":[dict(r) for r in rows]}
     def export_selection(self,filters,name):
-        result=self.search(filters,limit=1000,offset=0); total=result["total"]
-        if total>1000: raise ValueError("A seleção excede 1.000 partidas nesta versão. Refine os filtros antes de exportar.")
+        result=self.search(filters,limit=1000000,offset=0); total=result["total"]
+        if total>1000000: raise ValueError("Seleção acima de um milhão de partidas; divida por filtros.")
         ids=[r["id"] for r in result["games"]]
         if not ids: raise ValueError("Nenhuma partida corresponde aos filtros.")
         safe="".join(c for c in name if c.isalnum() or c in "-_ ").strip() or time.strftime("experimento_%Y%m%d_%H%M%S")
