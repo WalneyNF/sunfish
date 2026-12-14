@@ -57,6 +57,19 @@ def build_query(spec):
     if not isinstance(conditions, list) or len(conditions) > 30:
         raise ValueError("Informe até 30 condições.")
     parts, params = [], []
+    player_names=spec.get("player_names",[])
+    player_role=spec.get("player_role","either")
+    if player_names:
+        if not isinstance(player_names,list) or len(player_names)>100: raise ValueError("Selecione até 100 jogadores.")
+        if player_role not in ("white","black","either"): raise ValueError("Papel de jogador inválido.")
+        pparts=[]
+        for name in player_names:
+            if not str(name).strip(): continue
+            if player_role in ("white","either"):
+                pparts.append("g.white = ?"); params.append(str(name))
+            if player_role in ("black","either"):
+                pparts.append("g.black = ?"); params.append(str(name))
+        if pparts: parts.append("("+" OR ".join(pparts)+")")
     for item in conditions:
         if not isinstance(item, dict):
             raise ValueError("Condição inválida.")
