@@ -281,3 +281,39 @@ python -m chess_archive.import_cli "D:\colecao.zip"
 ```
 
 A biblioteca usa SQLite com WAL e índices. Faça cópias de segurança do arquivo `library.sqlite3` com o servidor encerrado; os arquivos `-wal` e `-shm`, quando presentes, fazem parte do estado temporário do banco enquanto ele está aberto.
+
+
+## Central de Treinamento avançado (SQLite)
+
+A Biblioteca PGN possui uma segunda tela para montar experimentos sem alterar o acervo permanente.
+
+1. Inicie `abrir_biblioteca_pgn.bat`.
+2. Na Biblioteca, clique em **Novo treinamento avançado** (ou abra `http://127.0.0.1:8766/training`).
+3. Escolha um preset ou adicione condições no construtor visual.
+4. Combine as condições com `AND` (todas) ou `OR` (qualquer uma). A tabela mostra as partidas correspondentes, com paginação.
+5. Consulte a SQL gerada e, se necessário, abra o modo SQL manual.
+6. Crie o dataset. O sistema grava `train.pgn`, `validation.pgn`, `test.pgn`, `selection.sql` e `manifest.json` em `training_runs/NOME/`.
+
+### Presets disponíveis
+
+- Todas as partidas.
+- Partidas decisivas e empates.
+- Partidas longas (120+ meios-lances) e curtas (até 60 meios-lances).
+- Partidas com ambos os jogadores em Elo 2500+.
+- Partidas modernas (2010+) e grupos ECO A–E.
+
+Os campos do construtor incluem jogadores, evento, local, ECO, resultado, data, Elo das brancas/pretas e quantidade de meios-lances. Operadores de texto e numéricos são validados; valores do construtor são enviados como parâmetros SQL, não concatenados na consulta.
+
+### SQL manual e segurança
+
+O modo manual aceita somente uma instrução `SELECT` ou `WITH ... SELECT`, exige uma coluna `id` e permite leitura apenas da tabela `games`. Comandos de escrita, múltiplas instruções, `PRAGMA`, `ATTACH` e acesso a outras tabelas são bloqueados pelo autorizador do SQLite. Use a SQL gerada como ponto de partida.
+
+### Separação dos datasets
+
+A seleção é dividida de forma determinística por fingerprint e seed: 80% treino, 10% validação e 10% teste. A mesma seleção com a mesma seed produz a mesma divisão. O manifesto registra consulta, parâmetros, seed, quantidades, arquivos e fingerprint. O limite atual é de um milhão de partidas por experimento.
+
+- `train.pgn`: fonte para extração de posições e avaliação Stockfish.
+- `validation.pgn`: conjunto reservado para acompanhar a generalização.
+- `test.pgn`: conjunto reservado para avaliação final.
+
+A criação do dataset não treina automaticamente a NNUE e não substitui os pesos usados pelo Arena. Depois, use o fluxo **Treinar PGN** com o arquivo de treino e mantenha validação/teste separados. Para comparar motores no Arena 3.5, instale a rede candidata em uma configuração separada e preserve a rede original.
