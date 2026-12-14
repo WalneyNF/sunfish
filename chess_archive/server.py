@@ -9,7 +9,10 @@ TASKS={}; LOCK=threading.Lock()
 def run_import(task_id,path):
     with LOCK: TASKS[task_id]={"status":"running","message":"Importando...","result":None}
     try:
-        with ChessArchive(DB) as db: result=db.import_path(path)
+        def report(info):
+            with LOCK:
+                TASKS[task_id]={"status":"running","message":json.dumps(info,ensure_ascii=False),"result":None}
+        with ChessArchive(DB) as db: result=db.import_path(path,progress=report)
         with LOCK: TASKS[task_id]={"status":"completed","message":"Importação concluída","result":result}
     except Exception as exc:
         with LOCK: TASKS[task_id]={"status":"error","message":str(exc),"result":None}
