@@ -632,6 +632,7 @@ def run(sunfish_module, startpos):
             try:
                 line = input().strip()
                 args = line.split()
+                print("info string command", repr(line))
                 if not args:
                     continue
 
