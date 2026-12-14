@@ -223,7 +223,7 @@ O fluxo Treinar PGN prepara posições de partidas escolhidas pelo usuário, ava
 
 ### Requisitos
 - Python 3.10 ou superior.
-- PyTorch para CPU: python -m pip install torch.
+- PyTorch para CPU: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu.
 - Biblioteca de xadrez: python -m pip install chess==1.9.4.
 - Executável zstd.exe no PATH.
 - Executável Stockfish para Windows.
