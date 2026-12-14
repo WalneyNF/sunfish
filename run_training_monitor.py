@@ -31,7 +31,26 @@ def main():
                 tmp=out/"metrics.json.tmp"; tmp.write_text(json.dumps(payload,ensure_ascii=False,indent=2),encoding="utf-8"); tmp.replace(out/"metrics.json")
         code=proc.wait()
     if code: raise SystemExit(code)
-    # Snapshot statistics from the trainer's own freshly generated pickle.
+    # Validate the final SFNN with the actual engine loader before reporting success.
+    packed_network = None
+    for i, arg in enumerate(args[:-1]):
+        if arg == "--out":
+            packed_network = Path(args[i + 1]).resolve()
+            break
+    if packed_network and packed_network.suffix.lower() == ".sfnn":
+        if not packed_network.is_file():
+            raise SystemExit("Treinamento terminou sem criar a rede SFNN: " + str(packed_network))
+        verify = root / "nnue_4k" / "packed" / "verify.py"
+        engine = root / "nnue_4k" / "sunfish_nnue.py"
+        print("Validando a rede com o carregador real do motor...", flush=True)
+        check = subprocess.run(
+            [sys.executable, str(verify), str(engine), str(packed_network), "30", "3"],
+            cwd=str(root), text=True, encoding="utf-8", errors="replace"
+        )
+        if check.returncode:
+            raise SystemExit("A rede foi gerada, mas falhou na validação do motor.")
+        print("Validação SFNN concluída.", flush=True)
+    # Snapshot statistics from the trainer's float inspection export.
     network=None
     for i,arg in enumerate(args[:-1]):
         if arg=="--float-out": network=Path(args[i+1])
