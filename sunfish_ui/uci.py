@@ -1,6 +1,6 @@
 # Advanced UCI interface
 
-import os, re, time, importlib, sys
+import os, re, time, importlib, importlib.util, sys
 from random import random
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
