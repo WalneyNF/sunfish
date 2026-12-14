@@ -16,7 +16,9 @@ def add_log(line):
     with LOCK:
         JOB["log"].append(line.rstrip("\r\n"))
         if len(JOB["log"]) > 4000:
-            JOB["log"] = JOB["log"][-4000:]
+            dropped = len(JOB["log"]) - 4000
+            JOB["log"] = JOB["log"][dropped:]
+            JOB["log_base"] += dropped
 
 def run_job(stage, command, cwd, cleanup=None):
     with LOCK:
