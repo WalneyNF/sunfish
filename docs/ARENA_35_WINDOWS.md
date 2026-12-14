@@ -53,21 +53,26 @@ python -c "import subprocess; p=subprocess.run(['cmd','/c','arena_sunfish_nnue.b
 
 Execute o comando na pasta que contém o BAT.
 
-## 5. Instalar uma rede treinada por você
+## 5. Escolher e trocar redes NNUE pelo próprio Arena
 
-1. Treine e converta os pesos para `.sfnn`.
-2. Execute `verify.py` e `shapecheck.py`.
-3. Copie a rede validada para a pasta do motor.
-4. Edite o BAT para apontar `SF_NET` para a nova rede.
+O motor anuncia a opção UCI **EvalFile** (tipo `string`). Ela permite selecionar qualquer arquivo `.sfnn` compatível sem editar o BAT nem reiniciar manualmente o processo.
 
-Exemplo:
+1. No Arena, abra as configurações da engine Sunfish NNUE.
+2. Localize **EvalFile**.
+3. Informe o caminho completo do modelo, por exemplo:
 
-```bat
-set "SF_NET=%~dp0net_teste.sfnn"
+```text
+D:\\Engines\\Sunfish-NNUE\\training_runs\\modelo_01\\network.sfnn
 ```
 
-Não substitua a rede original antes de concluir os testes.
+4. Confirme a opção. O motor carrega a rede, reconstrói os acumuladores NNUE das posições atuais e limpa as tabelas de busca.
+5. O log UCI informa `info string EvalFile loaded <caminho>`. Se o arquivo não puder ser carregado, informa `info string EvalFile error` e mantém a rede anterior.
 
+Caminhos com espaços também são aceitos. A opção é aplicada em tempo de execução, sem precisar criar um BAT para cada modelo. O arquivo selecionado deve estar no formato `.sfnn` e ser compatível com esta implementação NNUE.
+
+**Sugestão para experimentos:** mantenha cada rede em uma pasta própria e dê nomes claros, por exemplo `modelo_base.sfnn`, `modelo_treino_01.sfnn`, `modelo_finais.sfnn`. Assim você pode alternar modelos no Arena e comparar partidas sem sobrescrever o modelo original.
+
+O BAT continua apontando para a rede padrão inicial. A opção EvalFile do Arena pode substituí-la durante a execução.
 ## 6. Importante: motor completo versus artefato TCEC
 
 Use `nnue_4k\sunfish_nnue.py` com o driver `sunfish_ui\uci.py` incluído no pacote. Não use o arquivo shell compacto de competição TCEC para jogar no Arena com livros EPD/FEN: a versão compactada não implementa suporte a FEN.
