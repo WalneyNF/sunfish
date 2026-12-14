@@ -2,6 +2,11 @@
 """Convert selected PGN games into Stockfish-labelled JSONL.zst for train_packed.py."""
 from __future__ import annotations
 import argparse, json, shutil, subprocess, sys, tempfile, time
+
+try:
+    import zstandard as zstd
+except ImportError:
+    zstd = None
 from pathlib import Path
 
 try:
@@ -32,8 +37,9 @@ def main():
     files=[source] if source.is_file() else sorted([*source.rglob("*.pgn"),*source.rglob("*.PGN")])
     if not files: ap.error("Nenhum arquivo .pgn encontrado.")
     out=Path(args.out).resolve(); out.parent.mkdir(parents=True,exist_ok=True)
-    zstd=shutil.which("zstd")
-    if not zstd: ap.error("Executável zstd.exe não encontrado no PATH. Instale o Zstandard CLI.")
+    zstd_exe=shutil.which("zstd")
+    if zstd is None and not zstd_exe:
+        ap.error("Dependência ausente: python -m pip install zstandard (ou instale o Zstandard CLI).")
     total_games=total_positions=skipped=0; seen=set(); started=time.time()
     print(f"PGNs: {len(files)} arquivo(s) | Stockfish depth {args.depth}",flush=True)
     with tempfile.NamedTemporaryFile("w",encoding="utf-8",suffix=".jsonl",delete=False) as tmp:
@@ -79,8 +85,13 @@ def main():
                         if total_positions>=args.max_positions: break
             if total_positions==0: raise SystemExit("Nenhuma posição válida foi avaliada. Verifique PGN, Stockfish e limites.")
             print(f"Compactando {total_positions:,} posições...",flush=True)
-            with out.open("wb") as compressed:
-                subprocess.run([zstd,"-q","-f","-T0","-3",str(raw),"-o",str(out)],check=True)
+            if zstd is not None:
+                compressor = zstd.ZstdCompressor(level=3)
+                with raw.open("rb") as src, out.open("wb") as dst:
+                    with compressor.stream_writer(dst, closefd=False) as writer:
+                        shutil.copyfileobj(src, writer, length=1024 * 1024)
+            else:
+                subprocess.run([zstd_exe,"-q","-f","-T0","-3",str(raw),"-o",str(out)],check=True)
             print(f"Concluído: {out}",flush=True)
             print(f"Partidas lidas: {total_games:,} | posições únicas avaliadas: {total_positions:,} | erros PGN: {skipped}",flush=True)
             print(f"Tempo: {(time.time()-started)/60:.1f} min | arquivo: {out.stat().st_size/1024/1024:.2f} MB",flush=True)
