@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Manuais | Sunfish NNUE</title><style>
+:root{color-scheme:dark;--bg:#101018;--panel:#1b1b29;--line:#36364b;--purple:#a18aff;--muted:#aaa9bd;--green:#83d6a5;--text:#eee}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.7 Segoe UI,Arial,sans-serif}header{padding:42px 22px;background:linear-gradient(120deg,#211b38,#171722);border-bottom:1px solid var(--line)}.wrap{max-width:1080px;margin:auto;padding:26px 20px}h1{font-size:clamp(28px,5vw,42px);margin:0;color:#fff}h2{font-size:21px;margin:0 0 10px}p{color:#d4d2e1}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:15px}.card{display:block;text-decoration:none;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;transition:.15s}.card:hover{border-color:var(--purple);transform:translateY(-2px)}.num{color:var(--purple);font-weight:700;font-size:13px}.card h2{margin:5px 0}.tag{display:inline-block;color:#cbbdff;background:#302b46;padding:3px 9px;border-radius:20px;font-size:12px}.notice{background:#242037;border-left:4px solid var(--purple);padding:14px 17px;border-radius:7px;margin:20px 0}.foot{border-top:1px solid var(--line);margin-top:30px;padding-top:15px;color:var(--muted);font-size:13px}a{color:#c4b5fd}.flow{font-family:Consolas,monospace;background:#0b0b12;border:1px solid var(--line);padding:16px;border-radius:8px;overflow:auto;white-space:pre}
+</style></head><body><header><div class="wrap"><span class="tag">DOCUMENTAÇÃO OFICIAL DO FORK</span><h1>♟ Sunfish NNUE · Manuais</h1><p>Guias práticos para preparar partidas, criar datasets, treinar redes neurais e testar modelos no Arena Chess GUI 3.5.</p></div></header><main class="wrap">
+<div class="notice"><b>Objetivo desta documentação</b><br>Ensinar o fluxo real disponível no repositório, com comandos para Windows, exemplos reproduzíveis e explicações dos arquivos gerados. Os experimentos ficam separados da rede padrão distribuída.</div>
+<div class="flow">Coleção PGN → Biblioteca SQLite → Filtros → Dataset
+                                      ↓
+PGN selecionado → Stockfish avalia posições → JSONL.ZST
+                                      ↓
+                               Treinamento PyTorch
+                                      ↓
+                           network.pickle → network.sfnn
+                                      ↓
+                         Verificações → Arena 3.5
+                                      ↓
+                          Comparação entre modelos</div>
+<h2 style="margin-top:30px">Escolha um manual</h2><section class="grid">
+<a class="card" href="01-datasets.html"><span class="num">MANUAL 01</span><h2>Biblioteca PGN e datasets</h2><p>Importação de pastas/ZIP, filtros avançados, presets, SQL, seed e divisão 80/10/10. Como conferir se todas as partidas entraram.</p></a>
+<a class="card" href="02-treinamento.html"><span class="num">MANUAL 02</span><h2>Preparação e treinamento NNUE</h2><p>Instalação, Stockfish como avaliador, geração de posições, compressão Zstandard, parâmetros do trainer, logs, cache e exportação.</p></a>
+<a class="card" href="03-arena-35.html"><span class="num">MANUAL 03</span><h2>Configuração no Arena 3.5</h2><p>Instalação do motor UCI, opção EvalFile, seleção de redes, partidas de teste e comparação justa entre modelos.</p></a>
+<a class="card" href="04-rede-neural.html"><span class="num">MANUAL 04</span><h2>Entendendo a NNUE</h2><p>Arquitetura 768 → N → 1, entradas, ativações, pesos, bias, forward pass, backpropagation e limites da visualização.</p></a>
+<a class="card" href="05-diagnostico.html"><span class="num">MANUAL 05</span><h2>Diagnóstico e boas práticas</h2><p>Erros comuns, arquivos de saída, segurança dos modelos, desempenho em CPU, validação e protocolo experimental.</p></a>
+</section>
+<h2 style="margin-top:30px">Antes de começar</h2><ul><li>Windows 10/11 e Python 3.10 ou superior.</li><li>Clone/ZIP atualizado do repositório e execução dos arquivos a partir da raiz do projeto.</li><li>Stockfish instalado separadamente para gerar avaliações de referência.</li><li>PyTorch para treinar; no Windows, a configuração CPU é a opção mais simples.</li><li>A rede distribuída deve ser preservada. Use uma pasta e um nome próprios para cada experimento.</li></ul>
+<p class="muted">Os comandos usam caminhos de exemplo. Ajuste somente os caminhos que forem diferentes no seu computador.</p>
+<div class="foot">Sunfish fork · Documentação em português (Brasil) · Licença do projeto: GNU GPL v3. Consulte LICENSE.md.</div></main></body></html>
