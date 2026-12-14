@@ -4,6 +4,17 @@ Fork de [thomasahle/sunfish](https://github.com/thomasahle/sunfish), mantido par
 
 **Idioma desta documentação:** português (Brasil). O código-fonte e os nomes técnicos permanecem em inglês para preservar compatibilidade com o projeto original.
 
+## Manuais em HTML
+
+A documentação prática do projeto está organizada na pasta [`manuais/`](manuais/index.html). Abra o [índice dos manuais](manuais/index.html) para consultar os guias de:
+
+- Biblioteca PGN, filtros avançados e criação de datasets;
+- preparação de posições com Stockfish e treinamento NNUE;
+- configuração do motor e seleção de redes pelo `EvalFile` no Arena Chess GUI 3.5;
+- arquitetura neural, pesos, forward pass e backpropagation;
+- diagnóstico, validação e boas práticas experimentais.
+
+
 ## O que é o Sunfish?
 
 Sunfish é um motor de xadrez pequeno, escrito em Python, que se comunica por meio do protocolo **UCI (Universal Chess Interface)**. Isso permite utilizá-lo em interfaces como Arena Chess GUI, Cute Chess, PyChess e BanksiaGUI.
