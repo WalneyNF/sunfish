@@ -42,14 +42,14 @@ python prepare_pgn_training.py --pgn "%PGN%" --stockfish "%SF%" --out "%EXP%\pos
 if errorlevel 1 goto :error
 echo.
 echo [3/3] Treinando NNUE em CPU e registrando metricas...
-python run_training_monitor.py --telemetry-dir "%EXP%\telemetry" --log "%EXP%\training.log" -- --data "%EXP%\positions.jsonl.zst" --N 128 --kb 1 --epochs %EPOCHS% --batch 256 --limit %MAX% --quiet 0 --threads %THREADS% --cache "%EXP%\positions-cache.pkl" --out "%EXP%\network.pickle"
+python run_training_monitor.py --telemetry-dir "%EXP%\telemetry" --log "%EXP%\training.log" -- --data "%EXP%\positions.jsonl.zst" --N 128 --kb 1 --epochs %EPOCHS% --batch 256 --limit %MAX% --quiet 0 --threads %THREADS% --cache "%EXP%\positions-cache.pkl" --out "%EXP%\network.pickle" --float-out "%EXP%\network-float.pickle"
 if errorlevel 1 goto :error
 echo.
 echo Convertendo a melhor rede para formato compactado...
 python nnue_4k\packed\build_ext.py "%EXP%\network.pickle" "%EXP%\network.sfnn"
 if errorlevel 1 goto :error
 echo Exportando pesos float para o visualizador real...
-python export_training_network.py "%EXP%\network.pickle" --output "%EXP%\trained-network.json"
+python export_training_network.py "%EXP%\network-float.pickle" --output "%EXP%\trained-network.json"
 if errorlevel 1 goto :error
 echo.
 echo ==========================================================
