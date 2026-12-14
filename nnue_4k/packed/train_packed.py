@@ -28,6 +28,11 @@ about +130 Elo there and costs nothing here.
 import argparse, json, os, pickle, random, subprocess, sys, time
 from array import array
 
+try:
+    import zstandard as zstd
+except ImportError:
+    zstd = None
+
 import torch
 import torch.nn as nn
 
@@ -233,8 +238,13 @@ def parse_lines(lines):
 
 
 def parse(path, limit, workers=0):
-    proc = subprocess.Popen(["zstd", "-d", "-c", path], stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True)
+    if zstd is None:
+        raise SystemExit(
+            "Dependência ausente: python -m pip install zstandard "
+            "(ou instale o executável Zstandard CLI no PATH)."
+        )
+    # Read the .zst stream directly in Python; no external zstd.exe required.
+    stream = zstd.open(path, "rt", encoding="utf-8")
     # OFFS is 64-bit: cumulative feature offsets pass 2^31 just beyond 100M
     # positions (~21 features each) -- array("i") overflowed there
     FEATS, OFFS, PSTC, Y = array("i"), array("q"), array("i"), array("i")
@@ -243,7 +253,7 @@ def parse(path, limit, workers=0):
 
     def chunks():
         while True:
-            lines = proc.stdout.readlines(1 << 23)      # ~8 MB of lines
+            lines = stream.readlines(1 << 23)      # ~8 MB of text
             if not lines:
                 return
             yield lines
@@ -264,16 +274,17 @@ def parse(path, limit, workers=0):
                 return True
         return False
 
-    if workers <= 1:
-        gather(parse_lines(ls) for ls in chunks())
-    else:
-        # fork, explicitly: spawn would re-execute this script in every
-        # worker (there is deliberately no __main__ guard)
-        import multiprocessing
-        with multiprocessing.get_context("fork").Pool(workers) as pool:
-            if gather(pool.imap(parse_lines, chunks())):
-                pool.terminate()
-    proc.kill()
+    try:
+        if workers <= 1:
+            gather(parse_lines(ls) for ls in chunks())
+        else:
+            # This parallel mode uses fork and is intended for POSIX systems.
+            import multiprocessing
+            with multiprocessing.get_context("fork").Pool(workers) as pool:
+                if gather(pool.imap(parse_lines, chunks())):
+                    pool.terminate()
+    finally:
+        stream.close()
     return FEATS, OFFS, PSTC, Y, KB
 
 
