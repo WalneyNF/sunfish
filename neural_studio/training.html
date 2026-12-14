@@ -49,7 +49,7 @@
   </div>
   <label class="choice"><input id="quiet" type="checkbox" checked> <span><b>Filtro de posições quietas</b><br><small class="hint">Ignora posições cuja primeira PV começa com captura ou promoção, conforme o treinador.</small></span></label>
   <button class="btn" id="train">⚡ Iniciar treinamento</button>
-  <p class="hint">A rede exportada será salva como <code>NOME.pickle</code>. O painel também gera telemetria e log do treinamento.</p>
+  <p class="hint">A rede pronta para o motor será salva como <code>NOME.sfnn</code>, compatível com a opção UCI <code>EvalFile</code>. O arquivo <code>inspection_float.pkl</code> é apenas para inspeção dos pesos.</p>
  </div>
 </section>
 <aside>
@@ -62,7 +62,7 @@ Aguardando uma ação...</div>
  </div>
  <div class="panel"><h2>Arquivos gerados</h2><div class="hint" id="outputs">Selecione um experimento para visualizar os caminhos previstos.</div></div>
  <div class="panel"><h2>Fluxo de trabalho</h2>
-  <p class="hint">1. Analise a pasta para contar os PGNs e partidas.<br>2. Prepare o dataset com Stockfish.<br>3. Inicie o treinamento usando o dataset gerado.<br>4. Converta o modelo para SFNN e valide antes de carregar no Arena.</p>
+  <p class="hint">1. Analise a pasta para contar os PGNs e partidas.<br>2. Prepare o dataset com Stockfish.<br>3. Inicie o treinamento usando o dataset gerado.<br>4. O painel gera automaticamente a rede SFNN e valida o arquivo antes de você carregá-lo no Arena.</p>
   <p class="hint">O treinamento não começa automaticamente após a preparação: você confere o dataset e clica em Iniciar treinamento.</p>
   <a href="/training_monitor.html" style="color:#bba8ff">Abrir monitor de métricas ↗</a> · <a href="/" style="color:#bba8ff">Laboratório neural ↗</a>
  </div>
@@ -73,7 +73,7 @@ Aguardando uma ação...</div>
 <script>
 const $=id=>document.getElementById(id);let target=null,browsePath='D:\\engines\\Sunfish-NNUE',lastLog=0;
 async function api(url,data,headers={}){const r=await fetch(url,{method:data?'POST':'GET',headers:{'Content-Type':'application/json',...headers},body:data?JSON.stringify(data):undefined});const j=await r.json();if(!r.ok)throw Error(j.error||'Falha na solicitação');return j}
-function setOutputs(){const n=$('experiment').value||'NOME';$('outputs').textContent='Dataset: training_runs\\'+n+'\\'+n+'_train.jsonl.zst\nRede: training_runs\\'+n+'\\'+n+'.pickle\nLog: training_runs\\'+n+'\\training.log'}
+function setOutputs(){const n=$('experiment').value||'NOME';$('outputs').textContent='Dataset: training_runs\\'+n+'\\'+n+'_train.jsonl.zst\nRede: training_runs\\'+n+'\\'+n+'.sfnn\nLog: training_runs\\'+n+'\\training.log'}
 $('experiment').oninput=setOutputs;setOutputs();
 $('scan').onclick=async()=>{try{$('scanStatus').textContent='Analisando...';const d=await api('/api/scan',{pgn_folder:$('pgn').value});$('sFiles').textContent=d.files.toLocaleString('pt-BR');$('sGames').textContent=d.games===null?'python-chess ausente':d.games.toLocaleString('pt-BR');$('scanStatus').textContent=d.files+' arquivos PGN · '+(d.archives||0)+' ZIPs · '+(d.games??'partidas não contadas')+' partidas';}catch(e){$('scanStatus').textContent=e.message}};
 function payload(){return {pgn_folder:$('pgn').value,stockfish:$('sf').value,experiment:$('experiment').value,depth:+$('depth').value,every_plies:+$('every').value,min_ply:+$('minply').value,sf_threads:+$('sfthreads').value,hash:+$('hash').value,max_positions:document.querySelector('input[name=mode]:checked').value==='all'?0:+$('maxpos').value}}
